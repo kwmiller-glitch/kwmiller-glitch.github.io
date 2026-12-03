@@ -56,10 +56,10 @@ async function tokenOf(item) {
 }
 function addTool() {
   // A ("attack") picks the tool from the keyboard, beside Owlbear's W for move and our E for effects.
-  OBR.tool.create({ id: TOOL, icons: [{ icon: "/damage-tracker/icon.svg", label: "Damage (click a monster)", filter: { roles: ["GM"] } }], defaultMode: MODE, shortcut: "A" });
+  OBR.tool.create({ id: TOOL, icons: [{ icon: "/damage-tracker/icon.svg", label: "Damage (click a monster)", filter: { roles: ["GM"] } }], defaultMode: MODE, shortcut: "X" });
   OBR.tool.createMode({
     id: MODE,
-    icons: [{ icon: "/damage-tracker/down.svg", label: "Damage (A) · Click: 1 damage · Shift + click: take one back · Alt + click: type a monster’s hit points", filter: { activeTools: [TOOL] } }],
+    icons: [{ icon: "/damage-tracker/down.svg", label: "Damage (X) · Click: 1 damage · Shift + click: take one back · Alt + click: type a monster’s hit points", filter: { activeTools: [TOOL] } }],
     cursors: [{ cursor: "pointer", filter: { target: [onToken] } }, { cursor: "default" }],
     preventDrag: { target: [onToken] },
     // Counted on each press (not each click), so rapid clicking is never mistaken for a double-click and lost.
@@ -98,7 +98,7 @@ function addTool() {
     onToolClick: async (context, event) => { if (!(await tokenOf(event.target))) await OBR.tool.activateTool("rodeo.owlbear.tool/move"); return false; },
     onToolDoubleClick: () => false,
     shortcut: "E",                                          // E: Effects mode (while the damage tool is picked)
-    onKeyDown: (context, event) => { if (/^[aA]$/.test(event.key)) OBR.tool.activateMode(TOOL, MODE); },   // A: back to Damage
+    onKeyDown: (context, event) => { if (/^[xX]$/.test(event.key)) OBR.tool.activateMode(TOOL, MODE); },   // X: back to Damage
   });
   OBR.tool.createAction({
     id: ID + "/clearall",
