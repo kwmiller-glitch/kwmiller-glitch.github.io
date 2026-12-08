@@ -12,7 +12,7 @@ html,body{margin:0;background:transparent;overflow:hidden;font-family:"Segoe UI"
 .n{order:1}.r{order:2}.tag{order:3}.ac{order:4}
 /* the DM can click the weapon to switch to the character's next one; players just see the name */
 .w.none{display:none}body.gm .w.none{display:inline;font-style:italic}
-body.gm .w{cursor:pointer;color:#fff;text-decoration:underline dotted;text-underline-offset:3px}body.gm .w:hover{color:#8cc8ff}
+body.gm .w{cursor:pointer;color:#fff;background:rgba(140,200,255,.16);border:1px solid rgba(140,200,255,.45);border-radius:6px;padding:0 5px}body.gm .w::after{content:" ⇄";color:#8cc8ff}body.gm .w:hover{background:rgba(140,200,255,.32)}
 /* too long for one line: name and result on top, the roll on a smaller second line */
 .l.two{flex-wrap:wrap;row-gap:0}.l.two .n{white-space:normal;flex:1 1 0;line-height:24px;padding-top:2px}.l.two .r{order:5;flex:0 0 100%;white-space:normal;font-size:14px;line-height:19px;padding-bottom:4px}
 </style></head><body><div class="b" id="b" title="Click to hide"></div>
