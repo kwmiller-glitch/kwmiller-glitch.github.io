@@ -10,24 +10,39 @@ html,body{margin:0;background:transparent;overflow:hidden;font-family:"Segoe UI"
 .l.old{font-size:14px;line-height:23px;opacity:.72}.l.old .ac{font-size:15px}.l.old .tag{font-size:9.5px}.l.old.two .n{line-height:20px}.l.old.two .r{font-size:12.5px;line-height:17px}
 @media (max-width:440px){.l{font-size:15px;line-height:25px}.ac{font-size:16px}.b{padding:4px 10px}}
 .n{order:1}.r{order:2}.tag{order:3}.ac{order:4}
+/* the DM can click the weapon to switch to the character's next one; players just see the name */
+.w.none{display:none}body.gm .w.none{display:inline;font-style:italic}
+body.gm .w{cursor:pointer;color:#fff;text-decoration:underline dotted;text-underline-offset:3px}body.gm .w:hover{color:#8cc8ff}
 /* too long for one line: name and result on top, the roll on a smaller second line */
 .l.two{flex-wrap:wrap;row-gap:0}.l.two .n{white-space:normal;flex:1 1 0;line-height:24px;padding-top:2px}.l.two .r{order:5;flex:0 0 100%;white-space:normal;font-size:14px;line-height:19px;padding-bottom:4px}
 </style></head><body><div class="b" id="b" title="Click to hide"></div>
 <script type="module">
 import OBR from "./obr-sdk.js";
-import { acText, rollTextShort, saveText, esc, ID } from "./shared.js?v=24";
+import { acText, rollTextShort, saveText, esc, ID } from "./shared.js?v=26";
+// The weapon in the roll text becomes a span the DM can click; with no weapon chosen yet, a hidden "no weapon" stands in.
+function rollHtml(e) {
+  const t = esc(rollTextShort(e));
+  if (!(e.nw >= 2)) return t;
+  if (e.weapon) { const w = esc(e.weapon), at = t.indexOf(w); if (at >= 0) return t.slice(0, at) + `<span class="w" title="Switch weapon">${w}</span>` + t.slice(at + w.length); return t; }
+  return t + ` <span class="w none" title="Choose a weapon">(no weapon)</span>`;
+}
 let lines = []; try { lines = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch (e) {}
 // Newest roll on top at full size; older ones below it, a little smaller and dimmer.
 document.getElementById("b").innerHTML = lines.slice().reverse().map((e, i) => e.kind === "save"
   ? `<div class="l${i ? " old" : ""} ${e.ok ? "sok" : "sbad"}"><span class="n">${esc(e.name)}</span><span class="r">${esc(saveText(e))}</span><span class="ac">${e.ok ? "SAVED" : "FAILED"}</span></div>`
-  : `<div class="l${i ? " old" : ""}${e.nat === 20 ? " n20" : e.nat === 1 ? " n1" : ""}"><span class="n">${esc(e.name)}</span><span class="r">rolled ${esc(rollTextShort(e))}</span>${e.nat ? `<span class="tag">NATURAL ${e.nat}</span>` : ""}<span class="ac">${esc(acText(e))}</span></div>`).join("");
+  : `<div class="l${i ? " old" : ""}${e.nat === 20 ? " n20" : e.nat === 1 ? " n1" : ""}" data-k="${esc(e.k || "")}"><span class="n">${esc(e.name)}</span><span class="r">rolled ${rollHtml(e)}</span>${e.nat ? `<span class="tag">NATURAL ${e.nat}</span>` : ""}<span class="ac">${esc(acText(e))}</span></div>`).join("");
 // Any line whose name or roll got cut short is laid out on two lines instead, and the banner grows to fit.
 const cut = (el) => el && el.scrollWidth > el.clientWidth + 1;
 document.querySelectorAll(".l").forEach((l) => { if (cut(l.querySelector(".n")) || cut(l.querySelector(".r"))) l.classList.add("two"); });
 const fit = () => { const h = Math.ceil(document.getElementById("b").getBoundingClientRect().height) + 8; if (Math.abs(h - innerHeight) > 2) try { Promise.resolve(OBR.popover.setHeight(ID + "/banner", h)).catch(() => {}); } catch (e) {} };
 if (OBR.isReady) fit(); else OBR.onReady(fit);
 // Clicking hides the banner on this screen only; other people's banners are left alone.
-document.getElementById("b").addEventListener("click", () => {
+// The DM's screen: clicking a weapon steps to the next one (the background works the roll out again for everyone).
+const gm = async () => { try { if (await OBR.player.getRole() === "GM") { document.body.classList.add("gm"); fit(); } } catch (e) {} };
+if (OBR.isReady) gm(); else OBR.onReady(gm);
+document.getElementById("b").addEventListener("click", (ev) => {
+  const w = ev.target.closest(".w");
+  if (w && document.body.classList.contains("gm")) { try { new BroadcastChannel(ID + "/cycle").postMessage({ k: w.closest(".l").dataset.k }); } catch (e) {} return; }
   try { new BroadcastChannel(ID + "/dismiss").postMessage(1); } catch (e) {}
   if (OBR.isReady) OBR.popover.close(ID + "/banner"); else OBR.onReady(() => OBR.popover.close(ID + "/banner"));
 });

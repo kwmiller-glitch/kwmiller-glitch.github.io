@@ -48,10 +48,12 @@ export function activeWeapon(settings, name) {
 }
 // Bless (PHB): +1 to attack rolls while it lasts. Its reverse, curse, cast by an enemy priest: −1 to attack rolls.
 // The DM switches each on and off for each player; both at once cancel out.
+// Dexterity's missile attack adjustment (PHB Table 2), added to weapons ticked Ranged on the sheet.
+export const DEX_MISSILE = { 1: -6, 2: -4, 3: -3, 4: -2, 5: -1, 16: 1, 17: 2, 18: 2, 19: 3, 20: 3, 21: 4, 22: 4, 23: 4, 24: 5, 25: 5 };
 export function describe(name, r, thac0, weapon, blessed, cursed) {
   // Weapon specialization (PHB): +1 to hit with that one weapon, ticked by the DM when adding it.
-  const wb = weapon ? +weapon.b || 0 : 0, spec = weapon && weapon.s ? 1 : 0, bless = blessed ? 1 : 0, curse = cursed ? -1 : 0, total = r.total + wb + spec + bless + curse;
-  return { name, bless, curse, spec, die: r.used, faces: r.faces, comb: r.comb, bonus: r.bonus, weapon: weapon ? weapon.n : "", wb, total, thac0, ac: thac0 - total,
+  const wb = weapon ? +weapon.b || 0 : 0, dx = weapon ? +weapon.d || 0 : 0, spec = weapon && weapon.s ? 1 : 0, bless = blessed ? 1 : 0, curse = cursed ? -1 : 0, total = r.total + wb + dx + spec + bless + curse;
+  return { name, bless, curse, spec, dx, die: r.used, faces: r.faces, comb: r.comb, bonus: r.bonus, weapon: weapon ? weapon.n : "", wb, total, thac0, ac: thac0 - total,
            nat: r.used === 20 ? 20 : r.used === 1 ? 1 : 0, t: Date.now() };
 }
 
@@ -67,12 +69,12 @@ const advText = (e) => (e.comb === "HIGHEST" ? " (best of " + e.faces.join(", ")
 export function rollText(e) {
   const b = e.bonus ? sgn(e.bonus) : "";
   const w = e.weapon ? (e.wb ? sgn(e.wb) : "") + " (" + e.weapon + ")" : "";
-  return e.die + advText(e) + b + w + (e.spec ? " + 1 (specialized)" : "") + (e.bless ? " + 1 (blessed)" : "") + (e.curse ? " − 1 (cursed)" : "");
+  return e.die + advText(e) + b + w + (e.dx ? sgn(e.dx) + " (Dexterity)" : "") + (e.spec ? " + 1 (specialized)" : "") + (e.bless ? " + 1 (blessed)" : "") + (e.curse ? " − 1 (cursed)" : "");
 }
 // Short form, for the banner: one total bonus with the reasons after it: "15 + 3 (sling, spec, blessed)".
 export function rollTextShort(e) {
-  const add = (e.bonus || 0) + (e.wb || 0) + (e.spec || 0) + (e.bless || 0) + (e.curse || 0);
-  const why = [e.weapon, e.spec ? "spec" : "", e.bless ? "blessed" : "", e.curse ? "cursed" : "", e.bonus ? "dice" + sgn(e.bonus).replace(/ /g, "") : ""].filter(Boolean);
+  const add = (e.bonus || 0) + (e.wb || 0) + (e.dx || 0) + (e.spec || 0) + (e.bless || 0) + (e.curse || 0);
+  const why = [e.weapon, e.dx ? "Dex" : "", e.spec ? "spec" : "", e.bless ? "blessed" : "", e.curse ? "cursed" : "", e.bonus ? "dice" + sgn(e.bonus).replace(/ /g, "") : ""].filter(Boolean);
   return e.die + advText(e) + (add ? sgn(add) : "") + (why.length ? " (" + why.join(", ") + ")" : "");
 }
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

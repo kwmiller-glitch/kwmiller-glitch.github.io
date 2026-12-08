@@ -1,7 +1,7 @@
 // Runs quietly for everyone in the room. Watches Owlbear's Dice for finished d20 rolls and,
 // when the DM has switched the helper on, shows the Armor Class hit in a banner at the top of the screen.
 import OBR from "./obr-sdk.js";
-import { KEY, DICE, ID, readSettings, d20Result, rollKey, describe, activeWeapon, LOG_KEY, canUndo, canon, linkPlayers, SAVE_KEY, SAVE_TTL, describeSave, sameCharacter } from "./shared.js?v=24";
+import { KEY, DICE, ID, readSettings, d20Result, rollKey, describe, activeWeapon, DEX_MISSILE, LOG_KEY, canUndo, canon, linkPlayers, SAVE_KEY, SAVE_TTL, describeSave, sameCharacter } from "./shared.js?v=26";
 
 const BANNER = ID + "/banner", TURN = ID + "/turn";
 let shownTurn = "";
@@ -18,12 +18,33 @@ let settings = { on: false, thac0: {}, weapons: {}, active: {}, bless: {}, curse
 const channel = new BroadcastChannel(ID + "/log");
 // When this person clicks the banner away, forget those lines so the next roll doesn't bring them back.
 new BroadcastChannel(ID + "/dismiss").onmessage = () => { lines = []; clearTimeout(hideTimer); };
+// The DM clicked the weapon on the banner: step to that character's next weapon, keep it as their weapon in use
+// (on the sheet too), and tell every screen to work the roll out again with it.
+const REWIELD = ID + "/rewield";
+new BroadcastChannel(ID + "/cycle").onmessage = async (ev) => {
+  if (role !== "GM") return;
+  const e = lines.find((x) => x.k === ev.data.k); if (!e) return;
+  const list = settings.weapons[e.name] || []; if (!list.length) return;
+  const cur = settings.active[e.name], i = Number.isInteger(cur) ? (cur + 1) % list.length : 0;
+  settings.active[e.name] = i;
+  try { await OBR.room.setMetadata({ [KEY]: settings }); } catch (err) {}
+  const c = (sheetChars || []).find((x) => x.name === e.name);
+  if (c && sheetApi) { copied.add(c.id); sheetApi(c.id, { wact: i + 1 }).catch(() => {}); }
+  OBR.broadcast.sendMessage(REWIELD, { k: e.k, i }, { destination: "ALL" }).catch(() => {});
+};
+function rewield(k, i) {
+  const at = lines.findIndex((x) => x.k === k); if (at < 0) return;
+  const e = lines[at], w = (settings.weapons[e.name] || [])[i] || null;
+  const r = { total: e.die + (e.bonus || 0), used: e.die, faces: e.faces, comb: e.comb, bonus: e.bonus };
+  const n = describe(e.name, r, e.thac0, w, !!e.bless, !!e.curse); n.k = e.k; n.nw = e.nw;
+  lines[at] = n; remember(n); showBanner();
+}
 
 function remember(entry) {
   let log = [];
   try { log = JSON.parse(localStorage.getItem(LOG_KEY(OBR.room.id)) || "[]"); } catch (e) {}
-  if (log.some((e) => e.k === entry.k)) return;
-  log.unshift(entry); log = log.slice(0, 15);
+  const was = log.findIndex((e) => e.k === entry.k);
+  if (was >= 0) log[was] = entry; else log.unshift(entry);      // a roll worked out again with another weapon replaces itself log = log.slice(0, 15);
   try { localStorage.setItem(LOG_KEY(OBR.room.id), JSON.stringify(log)); } catch (e) {}
   channel.postMessage(log);
 }
@@ -42,7 +63,7 @@ async function showBanner() {
   if (phone) { try { vh = await OBR.viewport.getHeight(); } catch (e) {} }
   const low = phone && vh > 300;
   await OBR.popover.open({
-    id: BANNER, url: "/thac0-helper/banner.html?v=25#" + encodeURIComponent(JSON.stringify(lines)), width, height,
+    id: BANNER, url: "/thac0-helper/banner.html?v=26#" + encodeURIComponent(JSON.stringify(lines)), width, height,
     anchorReference: "POSITION", anchorPosition: { left, top: low ? vh - 84 : bannerTop(phone) },
     anchorOrigin: { horizontal: "CENTER", vertical: low ? "BOTTOM" : "TOP" }, transformOrigin: { horizontal: "CENTER", vertical: low ? "BOTTOM" : "TOP" },
     disableClickAway: true, hidePaper: true, marginThreshold: 0,
@@ -80,6 +101,7 @@ function consider(player) {
   const t = settings.thac0[who];
   if (t === undefined || t === null || t === "" || isNaN(+t)) return;   // only characters the DM has given a THAC0
   const entry = describe(who, r, +t, activeWeapon(settings, who), !!settings.bless[who], !!(settings.curse || {})[who]); entry.k = key;
+  entry.nw = (settings.weapons[who] || []).length;            // the DM can click the weapon on the banner to switch
   remember(entry);
   if (onPhone && player.id !== myId) return;               // on a phone, only your own rolls pop up, to save space
   lines.push(entry); showBanner();
@@ -192,7 +214,9 @@ function applySheets(s, players) {
 }
 // Weapons come from the sheet's Weapons box (up to 3: name, bonus to hit, Spec.), and the one in use from the
 // choice made in Party Sheets. Weapons set up earlier in this panel are copied onto the sheet once, if its box is empty.
-const sheetList = (c) => [1, 2, 3].map((i) => ({ n: String(c["w" + i + "n"] || "").trim(), b: parseInt(String(c["w" + i + "b"] || "0").replace(/[^\d-]/g, ""), 10) || 0, s: !!c["w" + i + "s"] })).filter((w) => w.n);
+const sheetList = (c) => [1, 2, 3].map((i) => { const w = { n: String(c["w" + i + "n"] || "").trim(), b: parseInt(String(c["w" + i + "b"] || "0").replace(/[^\d-]/g, ""), 10) || 0, s: !!c["w" + i + "s"] };
+  if (c["w" + i + "r"]) { w.r = true; const dx = DEX_MISSILE[parseInt(c.dex, 10)] || 0; if (dx) w.d = dx; }   // Ranged: Dexterity's missile bonus
+  return w; }).filter((w) => w.n);
 let sheetApi = null; const copied = new Set();
 function sheetWeapons(s, c, n) {
   const list = sheetList(c);
@@ -237,6 +261,7 @@ OBR.onReady(async () => {
   const toolChanged = (id) => { const low = !NO_BAR.includes(id); if (low !== lowered) { lowered = low; showTurn(); } };
   try { lowered = !NO_BAR.includes(await OBR.tool.getActiveTool()); OBR.tool.onToolChange(toolChanged); } catch (e) {}
   showTurn();
+  OBR.broadcast.onMessage(REWIELD, (ev) => rewield(ev.data.k, ev.data.i));
   OBR.room.onMetadataChange((meta) => { settings = readSettings(meta); pendingSave = meta[SAVE_KEY] || null; groupSave = meta[GROUP_KEY] || null; badge(); showTurn(); link(); });
   // note the rolls already on the table, so they are not announced as new
   const self = { id: await OBR.player.getId(), name: await OBR.player.getName(), metadata: await OBR.player.getMetadata() };
