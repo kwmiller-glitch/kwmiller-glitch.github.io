@@ -58,10 +58,11 @@ export function describe(name, r, thac0, weapon, blessed, cursed) {
 }
 
 const minus = (n) => (n < 0 ? "−" + Math.abs(n) : String(n));
+// Just the Armor Class the roll reaches, not a verdict: the DM knows what was attacked and calls hit or miss.
+// (Above AC 10 it still shows the number: AC 12 means it hits nothing unarmored.) A natural 1 misses outright.
 export function acText(e) {
   if (e.nat === 1) return "misses";
-  if (e.ac > 10) return "misses";
-  return "hits AC " + minus(e.ac);
+  return "AC " + minus(e.ac);
 }
 const sgn = (n) => (n > 0 ? " + " + n : " − " + Math.abs(n));
 const advText = (e) => (e.comb === "HIGHEST" ? " (best of " + e.faces.join(", ") + ")" : e.comb === "LOWEST" ? " (worst of " + e.faces.join(", ") + ")" : "");
