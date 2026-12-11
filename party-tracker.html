@@ -98,7 +98,8 @@ table.rows td{padding:2px 3px}table.rows input{padding:4px 6px}
 .cb.shield input{border-radius:0 0 50% 50% / 0 0 40% 40%;height:44px}
 .cb label{text-align:center;line-height:1.2}
 .cb.sm input{height:30px;font:600 .95rem var(--ui)}
-.svs{padding:2px 8px 4px}.sv{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:8px;align-items:center;padding:2px 0;border-bottom:1px solid var(--rule)}.sv:last-child{border-bottom:0}
+.svs{padding:2px 8px 4px}.svh{font:.62rem var(--ui);color:var(--muted);white-space:nowrap}.svnote{font:.66rem var(--ui);color:var(--muted);padding:0 8px 5px;line-height:1.3}.svnote:empty{display:none}
+.sv{display:grid;grid-template-columns:minmax(0,1fr) auto 46px;gap:8px;align-items:center;padding:2px 0;border-bottom:1px solid var(--rule)}.sv:last-child{border-bottom:0}
 .sv label{font-size:.62rem;color:var(--ink);margin:0}.sv input{height:25px;border:2px solid var(--ink);border-radius:0;text-align:center;font:700 1rem var(--ui);padding:0}
 .coins{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 #worth{margin:4px 0 0;font-size:.72rem}
@@ -177,6 +178,36 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const LS={get:(k,d)=>{ try{ const v=localStorage.getItem(k); return v===null?d:JSON.parse(v); }catch(e){ return d; } }, set:(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }};
 const CFG=window.TRACKER_CONFIG||null;
 const DEMO=new URLSearchParams(location.search).has("demo");
+// ---------- saving throws from class and level (PHB Table 60) ----------
+// Columns: paralyzation/poison/death, rod/staff/wand, petrification/polymorph, breath weapon, spell. Each row: [top level, five numbers].
+const SAVE_TABLE={
+  priest:[[3,10,14,13,16,15],[6,9,13,12,15,14],[9,7,11,10,13,12],[12,6,10,9,12,11],[15,5,9,8,11,10],[18,4,8,7,10,9],[99,2,6,5,8,7]],
+  rogue:[[4,13,14,12,16,15],[8,12,12,11,15,13],[12,11,10,10,14,11],[16,10,8,9,13,9],[20,9,6,8,12,7],[99,8,4,7,11,5]],
+  warrior:[[0,16,18,17,20,19],[2,14,16,15,17,17],[4,13,15,14,16,16],[6,11,13,12,13,14],[8,10,12,11,12,13],[10,8,10,9,9,11],[12,7,9,8,8,10],[14,5,7,6,5,8],[16,4,6,5,4,7],[99,3,5,4,4,6]],
+  wizard:[[5,14,11,13,15,12],[10,13,9,11,13,10],[15,11,7,9,11,8],[20,10,5,7,9,6],[99,8,3,5,7,4]]};
+const CLASS_GROUP=[[/fight|ranger|paladin|warrior/,"warrior"],[/cleric|druid|priest|shaman/,"priest"],[/thie|bard|rogue/,"rogue"],[/mage|wizard|magic|illusion|abjur|conjur|divin|enchant|invok|necro|transmut/,"wizard"]];
+// Dwarves, gnomes and halflings add a bonus for Constitution (PHB Chapter 2) to saves vs rods, staves and wands and vs spells;
+// dwarves and halflings get it vs poison too, which shares a box with paralyzation and death, so it can only be noted.
+const conSaveBonus=con=>{ const n=parseInt(con,10); return !(n>=4)?0:n<=6?1:n<=10?2:n<=13?3:n<=17?4:5; };
+function saveCalc(c){
+  const names=String(c.cls||"").toLowerCase().split(/[\/,+&]|\band\b/).map(x=>x.trim()).filter(Boolean);
+  const lvls=String(c.level||"").split(/[\/,]/).map(x=>parseInt(x,10)).filter(n=>n>=0);
+  if(!names.length||!lvls.length) return null;
+  let best=null;
+  names.forEach((nm,i)=>{ const g=(CLASS_GROUP.find(([re])=>re.test(nm))||[])[1]; if(!g) return;
+    const lv=lvls[i]??lvls[0], T=SAVE_TABLE[g], row=T.find(r=>lv<=r[0])||T[T.length-1];
+    let v=row.slice(1); if(/paladin/.test(nm)) v=v.map(x=>x-2);           // paladins: +2 to all saving throws
+    best=best?best.map((b,k)=>Math.min(b,v[k])):v; });                  // multi-class: the best of each column
+  if(!best) return null;
+  const race=String(c.race||"").toLowerCase(), m=race.match(/dwar|gnom|halfl/), cb=m?conSaveBonus(c.con):0;
+  if(cb){ best[1]-=cb; best[4]-=cb; }
+  return { v:best.map(x=>Math.max(2,x)), cb, poison:cb&&m[0]!=="gnom"?cb:0, race:m?{dwar:"Dwarf",gnom:"Gnome",halfl:"Halfling"}[m[0]]:"" };
+}
+// Fill the save boxes from the table, leaving any box changed by hand (e.g. for a ring of protection) alone.
+// svt remembers what the table gave last time, so a box still showing that number is the table's to update.
+function autoSaves(c){ const t=saveCalc(c); if(!t||!canEdit(c)) return; const prev=String(c.svt||"").split(","), patch={};
+  t.v.forEach((n,i)=>{ const k="sv"+(i+1), v=String(c[k]??"").trim(); if((v===""||v===prev[i])&&v!==String(n)) patch[k]=String(n); });
+  const svt=t.v.join(","); if(c.svt!==svt) patch.svt=svt; if(Object.keys(patch).length) queue(c.id,patch); }
 const SAVES=[["sv1","Paralyzation, poison, death magic"],["sv2","Rod, staff or wand"],["sv3","Petrification or polymorph"],["sv4","Breath weapon"],["sv5","Spell"]];
 const ABIL=[["str","Str"],["dex","Dex"],["con","Con"],["int","Int"],["wis","Wis"],["cha","Cha"]];
 const COINS=["pp","gp","ep","sp","cp"];
@@ -262,7 +293,7 @@ function sheetHTML(c){ const dis=canEdit(c)?"":" disabled";
     <div class="rsbox"><div class="rsbar">Weapons <span class="barnote">bonus to hit · Spec. = specialized (+1 more) · Ranged = adds Dexterity’s missile bonus</span></div><div class="wps">${[1,2,3].map(n=>`<div class="wrow"><input data-f="w${n}n"${dis} autocomplete="off" aria-label="Weapon ${n}" placeholder="${n===1?"for example: Long sword +1":""}"><span class="wplus">+</span><input class="wb" data-f="w${n}b"${dis} autocomplete="off" inputmode="numeric" aria-label="Weapon ${n} bonus to hit" placeholder="0"><label class="wspec"><input type="checkbox" data-f="w${n}s"${dis}> Spec.</label><label class="wspec"><input type="checkbox" data-f="w${n}r"${dis}> Ranged</label></div>`).join("")}</div></div></div>
    <div class="rscol">
     <div class="rsbox"><div class="rsbar">Combat</div><div class="cbs">${big("ac","Armor Class","shield")}<div class="cb hpcell"><div class="hpnow"><span class="arrows"><button type="button" class="hpa" data-hpstep="1"${dis} title="Add a hit point (hold to keep adding)" aria-label="Add a hit point">▲</button><button type="button" class="hpa" data-hpstep="-1"${dis} title="Take away a hit point (hold to keep going)" aria-label="Take away a hit point">▼</button></span><input id="f-hp" data-f="hp"${dis} inputmode="numeric" autocomplete="off" aria-label="Current hit points"><span class="slash">/</span><input id="f-hpmax" class="max" data-f="hpmax"${dis} inputmode="numeric" autocomplete="off" aria-label="Maximum hit points" title="Maximum hit points"></div><label for="f-hp">Hit points</label></div>${big("thac0","THAC0")}${big("move","Movement")}</div></div>
-    <div class="rsbox"><div class="rsbar">Saving throws</div><div class="svs">${SAVES.map(([k,l])=>`<div class="sv"><label for="f-${k}">${l}</label><input id="f-${k}" data-f="${k}"${dis} inputmode="numeric" autocomplete="off"></div>`).join("")}</div></div>
+    <div class="rsbox"><div class="rsbar">Saving throws</div><div class="svs">${SAVES.map(([k,l])=>`<div class="sv"><label for="f-${k}">${l}</label><span class="svh" data-svh="${k}"></span><input id="f-${k}" data-f="${k}"${dis} inputmode="numeric" autocomplete="off"></div>`).join("")}</div><div class="svnote" id="svnote"></div></div>
     <div class="rsbox"><div class="rsbar">Money</div><div class="rsin"><div class="coins">${COINS.map(k=>`<div class="cb sm"><input id="f-${k}" data-f="${k}"${dis} inputmode="numeric" autocomplete="off"><label for="f-${k}">${k}</label></div>`).join("")}</div><p class="hint" id="worth"></p></div></div>
    </div>
    <div class="rscol grow">
@@ -293,6 +324,11 @@ function fillSheet(c,all){ const sh=$("#sheet"); if(!sh) return; const act=docum
   sh.querySelectorAll("[data-f]").forEach(el=>{ if(el===act&&!all) return; const k=el.dataset.f; if(el.type==="checkbox") el.checked=k==="inplay"?hasXP(c):!!c[k]; else if(el.value!==String(c[k]??"")) el.value=c[k]??""; });
   const s18=String(c.str).trim()==="18"; $("#strslash").style.display=s18?"":"none"; sh.querySelector('[data-f="strx"]').style.display=s18?"":"none";
   sh.querySelectorAll("[data-pv]").forEach(d=>d.textContent=c[d.dataset.pv]||"");
+  // Saving throws: a sheet from before this feature learns its table numbers once; a box that differs says what the table gives.
+  const st=saveCalc(c); if(st&&!c.svt&&canEdit(c)) queue(c.id,{svt:st.v.join(",")});
+  sh.querySelectorAll("[data-svh]").forEach(d=>{ const i=+d.dataset.svh.slice(2)-1, v=String(c[d.dataset.svh]??"").trim();
+    d.textContent=st&&v!==""&&v!==String(st.v[i])?"table "+st.v[i]:""; d.title=d.textContent?"Changed by hand. The table for this class and level gives "+st.v[i]+"; clear the box to use it.":""; });
+  const sn=$("#svnote"); if(sn) sn.textContent=!st?"":st.cb?`${st.race}, Constitution ${c.con}: +${st.cb} vs rods, staves, wands and spells is included above.${st.poison?` Also +${st.poison} vs poison, not included (that box covers paralyzation and death too).`:""}`:"";
   const w=$("#worth"); if(w){ const v=worth(c); w.textContent=v?"Worth "+gpStr(v)+" in all":""; w.title="1 pp = 5 gp; 2 ep, 10 sp or 100 cp = 1 gp (PHB Table 43)"; }
   Object.keys(ABNAME).forEach(k=>{ const el=$("#adj-"+k); if(el) el.innerHTML=adjCells(k,c).map(([l,v])=>`<span class="a"><i>${l}</i> ${esc(v)}</span>`).join(""); }); }
 let showRetired=false, binTarget="all";
@@ -337,7 +373,8 @@ $("#main").addEventListener("click",async ev=>{ const b=ev.target.closest("butto
   if(b.id==="retired"){ showRetired=!showRetired; draw(); return; }
   if(b.id==="iamdm"){ $("#dmstart").hidden=false; b.hidden=true; return; } });
 $("#main").addEventListener("input",ev=>{ const el=ev.target, sh=$("#sheet"); if(!sh||!sh.contains(el)) return; const id=sh.dataset.id, c=chars.find(x=>x.id===id); if(!c) return;
-  if(el.dataset.f){ queue(id,{[el.dataset.f]:el.type==="checkbox"?el.checked:el.value}); sh.querySelectorAll(`[data-f="${el.dataset.f}"]`).forEach(x=>{ if(x!==el&&x.type!=="checkbox") x.value=el.value; }); const pv=sh.querySelector(`[data-pv="${el.dataset.f}"]`); if(pv) pv.textContent=el.value; if(el.dataset.f==="name"){ const pk=document.querySelector(`.pick[data-open="${CSS.escape(id)}"]`); if(pk) pk.textContent=el.value||"Unnamed"; } if(["str","strx","dex","con","int","wis","cha",...COINS].includes(el.dataset.f)) fillSheet(c,false); } });
+  if(el.dataset.f){ queue(id,{[el.dataset.f]:el.type==="checkbox"?el.checked:el.value}); sh.querySelectorAll(`[data-f="${el.dataset.f}"]`).forEach(x=>{ if(x!==el&&x.type!=="checkbox") x.value=el.value; }); const pv=sh.querySelector(`[data-pv="${el.dataset.f}"]`); if(pv) pv.textContent=el.value; if(el.dataset.f==="name"){ const pk=document.querySelector(`.pick[data-open="${CSS.escape(id)}"]`); if(pk) pk.textContent=el.value||"Unnamed"; } if(["cls","level","race","con"].includes(el.dataset.f)){ autoSaves(c); fillSheet(c,false); }
+    if(["str","strx","dex","con","int","wis","cha",...COINS].includes(el.dataset.f)) fillSheet(c,false); } });
 
 
 // ---------- hit point arrows: click for one, hold to keep going ----------
