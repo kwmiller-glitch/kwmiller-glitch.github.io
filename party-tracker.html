@@ -98,6 +98,7 @@ table.rows td{padding:2px 3px}table.rows input{padding:4px 6px}
 .cb.shield input{border-radius:0 0 50% 50% / 0 0 40% 40%;height:44px}
 .cb label{text-align:center;line-height:1.2}
 .cb.sm input{height:30px;font:600 .95rem var(--ui)}
+.lvh{display:block;font:.6rem var(--ui);color:var(--muted);white-space:nowrap}.lvh:empty{display:none}
 .svs{padding:2px 8px 4px}.svh{font:.62rem var(--ui);color:var(--muted);white-space:nowrap}.svnote{font:.66rem var(--ui);color:var(--muted);padding:0 8px 5px;line-height:1.3}.svnote:empty{display:none}
 .sv{display:grid;grid-template-columns:minmax(0,1fr) auto 46px;gap:8px;align-items:center;padding:2px 0;border-bottom:1px solid var(--rule)}.sv:last-child{border-bottom:0}
 .sv label{font-size:.62rem;color:var(--ink);margin:0}.sv input{height:25px;border:2px solid var(--ink);border-radius:0;text-align:center;font:700 1rem var(--ui);padding:0}
@@ -185,18 +186,46 @@ const SAVE_TABLE={
   rogue:[[4,13,14,12,16,15],[8,12,12,11,15,13],[12,11,10,10,14,11],[16,10,8,9,13,9],[20,9,6,8,12,7],[99,8,4,7,11,5]],
   warrior:[[0,16,18,17,20,19],[2,14,16,15,17,17],[4,13,15,14,16,16],[6,11,13,12,13,14],[8,10,12,11,12,13],[10,8,10,9,9,11],[12,7,9,8,8,10],[14,5,7,6,5,8],[16,4,6,5,4,7],[99,3,5,4,4,6]],
   wizard:[[5,14,11,13,15,12],[10,13,9,11,13,10],[15,11,7,9,11,8],[20,10,5,7,9,6],[99,8,3,5,7,4]]};
-const CLASS_GROUP=[[/fight|ranger|paladin|warrior/,"warrior"],[/cleric|druid|priest|shaman/,"priest"],[/thie|bard|rogue/,"rogue"],[/mage|wizard|magic|illusion|abjur|conjur|divin|enchant|invok|necro|transmut/,"wizard"]];
+// ---------- reading the Class box: "Fighter/Mage/Cleric", "F/M/C", "F-M-C", "Ftr, MU, Clr", "FMC" all work ----------
+const CLASS_NAMES={fighter:"fighter",paladin:"paladin",ranger:"ranger",mage:"mage",wizard:"mage",illusionist:"mage",abjurer:"mage",conjurer:"mage",diviner:"mage",
+  enchanter:"mage",invoker:"mage",necromancer:"mage",transmuter:"mage",cleric:"cleric",priest:"cleric",druid:"druid",thief:"thief",bard:"bard"};
+const CLASS_SHORT={f:"fighter",ftr:"fighter",fgt:"fighter",fig:"fighter",p:"paladin",pal:"paladin",r:"ranger",rgr:"ranger",rng:"ranger",m:"mage",mu:"mage",wiz:"mage",mag:"mage",
+  i:"mage",ill:"mage",illus:"mage",c:"cleric",cl:"cleric",clr:"cleric",cle:"cleric",pr:"cleric",d:"druid",dr:"druid",dru:"druid",drd:"druid",t:"thief",th:"thief",thf:"thief",thi:"thief",b:"bard",brd:"bard",bd:"bard"};
+function parseClasses(txt){
+  const out=[], one=w=>{ if(CLASS_SHORT[w]) return CLASS_SHORT[w]; if(CLASS_NAMES[w]) return CLASS_NAMES[w];
+    if(w.length>=4){ const n=Object.keys(CLASS_NAMES).find(n=>n.startsWith(w)||w.startsWith(n)); if(n) return CLASS_NAMES[n]; } return ""; };
+  String(txt||"").toLowerCase().replace(/magic[\s-]*user/g,"mage").split(/[^a-z]+/).filter(Boolean).forEach(w=>{
+    const c=one(w); if(c){ out.push(c); return; }
+    const letters=[...w].map(ch=>CLASS_SHORT[ch]); if(w.length<=4&&letters.every(Boolean)) out.push(...letters); });   // "FMC"
+  return out; }
+const CLASS_GROUP={fighter:"warrior",paladin:"warrior",ranger:"warrior",mage:"wizard",cleric:"priest",druid:"priest",thief:"rogue",bard:"rogue"};
+// ---------- level from experience points (PHB Tables 14, 20, 23 and 25); past the last listed level each adds the same amount ----------
+const XP_TABLE={fighter:[[0,2000,4000,8000,16000,32000,64000,125000,250000,500000],250000],paladin:[[0,2250,4500,9000,18000,36000,75000,150000,300000,600000],300000],
+  mage:[[0,2500,5000,10000,20000,40000,60000,90000,135000,250000,375000,750000],375000],cleric:[[0,1500,3000,6000,13000,27500,55000,110000,225000,450000],225000],
+  druid:[[0,2000,4000,7500,12500,20000,35000,60000,90000,125000,200000,300000,750000,1500000,3000000,3500000,4000000,4500000,5000000,5500000],0],
+  thief:[[0,1250,2500,5000,10000,20000,40000,70000,110000,160000,220000],220000]};
+XP_TABLE.ranger=XP_TABLE.paladin; XP_TABLE.bard=XP_TABLE.thief;
+const lvlFromXP=(cl,xp)=>{ const [t,step]=XP_TABLE[cl]; let l=0; while(l<t.length&&xp>=t[l]) l++; if(l===t.length&&step) l+=Math.floor((xp-t[t.length-1])/step); return Math.max(1,l); };
+// XP can be one total (a multi-classed character's experience is split evenly between the classes, PHB) or one number per class: "12,000/12,000/12,000".
+function levelCalc(c){ const cls=parseClasses(c.cls), raw=String(c.xp||"").trim(); if(!cls.length||raw==="") return null;
+  const parts=raw.split(/[\/|;]/).map(x=>parseInt(x.replace(/[^\d]/g,""),10)).filter(n=>n>=0); if(!parts.length) return null;
+  const each=parts.length===cls.length?parts:cls.map(()=>Math.floor(parts.reduce((a,b)=>a+b,0)/cls.length));
+  return cls.map((cl,i)=>lvlFromXP(cl,each[i])).join("/"); }
+// Fill the Level box from XP, leaving a level typed by hand alone (lvt remembers what XP gave last time).
+const lvNorm=v=>String(v??"").split(/[^\d]+/).filter(Boolean).join("/");   // "4-4-4", "4 / 4 / 4" and "4/4/4" are the same level
+function autoLevel(c){ const t=levelCalc(c); if(!t||!canEdit(c)) return; const v=lvNorm(c.level), patch={};
+  if((v===""||v===c.lvt)&&v!==t) patch.level=t; if(c.lvt!==t) patch.lvt=t; if(Object.keys(patch).length) queue(c.id,patch); }
 // Dwarves, gnomes and halflings add a bonus for Constitution (PHB Chapter 2) to saves vs rods, staves and wands and vs spells;
 // dwarves and halflings get it vs poison too, which shares a box with paralyzation and death, so it can only be noted.
 const conSaveBonus=con=>{ const n=parseInt(con,10); return !(n>=4)?0:n<=6?1:n<=10?2:n<=13?3:n<=17?4:5; };
 function saveCalc(c){
-  const names=String(c.cls||"").toLowerCase().split(/[\/,+&]|\band\b/).map(x=>x.trim()).filter(Boolean);
-  const lvls=String(c.level||"").split(/[\/,]/).map(x=>parseInt(x,10)).filter(n=>n>=0);
+  const names=parseClasses(c.cls);
+  const lvls=String(c.level||"").split(/[^\d]+/).filter(Boolean).map(x=>parseInt(x,10));
   if(!names.length||!lvls.length) return null;
   let best=null;
-  names.forEach((nm,i)=>{ const g=(CLASS_GROUP.find(([re])=>re.test(nm))||[])[1]; if(!g) return;
+  names.forEach((nm,i)=>{ const g=CLASS_GROUP[nm]; if(!g) return;
     const lv=lvls[i]??lvls[0], T=SAVE_TABLE[g], row=T.find(r=>lv<=r[0])||T[T.length-1];
-    let v=row.slice(1); if(/paladin/.test(nm)) v=v.map(x=>x-2);           // paladins: +2 to all saving throws
+    let v=row.slice(1); if(nm==="paladin") v=v.map(x=>x-2);           // paladins: +2 to all saving throws
     best=best?best.map((b,k)=>Math.min(b,v[k])):v; });                  // multi-class: the best of each column
   if(!best) return null;
   const race=String(c.race||"").toLowerCase(), m=race.match(/dwar|gnom|halfl/), cb=m?conSaveBonus(c.con):0;
@@ -285,7 +314,7 @@ function sheetHTML(c){ const dis=canEdit(c)?"":" disabled";
   const big=(k,l,cls="")=>`<div class="cb ${cls}"><input id="f-${k}" data-f="${k}"${dis} autocomplete="off"><label for="f-${k}">${l}</label></div>`;
   const ta=(k,l,ph)=>`<textarea data-f="${k}" aria-label="${l}" placeholder="${ph}"${dis}></textarea><div class="pv" data-pv="${k}"></div>`;
   const box=(t,inner,cls="fill")=>`<div class="rsbox ${cls}"><div class="rsbar">${t}</div><div class="rsin">${inner}</div></div>`;
-  const head=id=>`<div class="rsbox rshead">${u("name","Character name","wide",id)}${u("player","Player","",id)}${u("race","Race","",id)}${u("cls","Class","",id)}${u("level","Level","sm",id)}${u("align","Alignment","",id)}${u("xp","Experience points","",id)}</div>`;
+  const head=id=>`<div class="rsbox rshead">${u("name","Character name","wide",id)}${u("player","Player","",id)}${u("race","Race","",id)}${u("cls","Class","",id)}${u("level","Level","sm",id).replace("</label></div>",'</label><span class="lvh" id="lvh"></span></div>')}${u("align","Alignment","",id)}${u("xp","Experience points","",id)}</div>`;
   return `<div class="sheet rs" id="sheet" data-id="${esc(c.id)}">
   <div class="rspage" data-page="front">${head(true)}
   <div class="rsgrid">
@@ -325,6 +354,8 @@ function fillSheet(c,all){ const sh=$("#sheet"); if(!sh) return; const act=docum
   const s18=String(c.str).trim()==="18"; $("#strslash").style.display=s18?"":"none"; sh.querySelector('[data-f="strx"]').style.display=s18?"":"none";
   sh.querySelectorAll("[data-pv]").forEach(d=>d.textContent=c[d.dataset.pv]||"");
   // Saving throws: a sheet from before this feature learns its table numbers once; a box that differs says what the table gives.
+  const lc=levelCalc(c); if(lc&&!c.lvt&&canEdit(c)) queue(c.id,{lvt:lc});
+  const lh=$("#lvh"); if(lh){ const v=lvNorm(c.level); lh.textContent=lc&&v!==""&&v!==lc?"XP gives "+lc:""; lh.title=lh.textContent?"Typed by hand. Clear the Level box to use what the experience points give.":""; }
   const st=saveCalc(c); if(st&&!c.svt&&canEdit(c)) queue(c.id,{svt:st.v.join(",")});
   sh.querySelectorAll("[data-svh]").forEach(d=>{ const i=+d.dataset.svh.slice(2)-1, v=String(c[d.dataset.svh]??"").trim();
     d.textContent=st&&v!==""&&v!==String(st.v[i])?"table "+st.v[i]:""; d.title=d.textContent?"Changed by hand. The table for this class and level gives "+st.v[i]+"; clear the box to use it.":""; });
@@ -373,7 +404,8 @@ $("#main").addEventListener("click",async ev=>{ const b=ev.target.closest("butto
   if(b.id==="retired"){ showRetired=!showRetired; draw(); return; }
   if(b.id==="iamdm"){ $("#dmstart").hidden=false; b.hidden=true; return; } });
 $("#main").addEventListener("input",ev=>{ const el=ev.target, sh=$("#sheet"); if(!sh||!sh.contains(el)) return; const id=sh.dataset.id, c=chars.find(x=>x.id===id); if(!c) return;
-  if(el.dataset.f){ queue(id,{[el.dataset.f]:el.type==="checkbox"?el.checked:el.value}); sh.querySelectorAll(`[data-f="${el.dataset.f}"]`).forEach(x=>{ if(x!==el&&x.type!=="checkbox") x.value=el.value; }); const pv=sh.querySelector(`[data-pv="${el.dataset.f}"]`); if(pv) pv.textContent=el.value; if(el.dataset.f==="name"){ const pk=document.querySelector(`.pick[data-open="${CSS.escape(id)}"]`); if(pk) pk.textContent=el.value||"Unnamed"; } if(["cls","level","race","con"].includes(el.dataset.f)){ autoSaves(c); fillSheet(c,false); }
+  if(el.dataset.f){ queue(id,{[el.dataset.f]:el.type==="checkbox"?el.checked:el.value}); sh.querySelectorAll(`[data-f="${el.dataset.f}"]`).forEach(x=>{ if(x!==el&&x.type!=="checkbox") x.value=el.value; }); const pv=sh.querySelector(`[data-pv="${el.dataset.f}"]`); if(pv) pv.textContent=el.value; if(el.dataset.f==="name"){ const pk=document.querySelector(`.pick[data-open="${CSS.escape(id)}"]`); if(pk) pk.textContent=el.value||"Unnamed"; } if(["cls","xp"].includes(el.dataset.f)) autoLevel(c);
+    if(["cls","xp","level","race","con"].includes(el.dataset.f)){ autoSaves(c); fillSheet(c,false); }
     if(["str","strx","dex","con","int","wis","cha",...COINS].includes(el.dataset.f)) fillSheet(c,false); } });
 
 
