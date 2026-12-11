@@ -148,6 +148,11 @@ table.rows td{padding:2px 3px}table.rows input{padding:4px 6px}
 .listhead{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:860px;margin:6px 0 4px}.listhead h2{margin:0}
 .plist{list-style:none;margin:0;padding:0;max-width:860px;border-top:2px solid var(--ink)}
 .plist li{border-bottom:1px solid var(--rule)}
+.award{border:2px solid var(--ink);padding:10px 12px;margin:0 0 14px;background:var(--hi,#f6f3ea)}.awtop{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.awwho{display:flex;flex-wrap:wrap;gap:4px 16px;margin-bottom:8px}.awwho input{width:18px;height:18px;margin:0;flex:none}.awwho label{display:flex;align-items:center;gap:6px;white-space:nowrap;text-transform:none;letter-spacing:0;font:1rem var(--ui);color:var(--ink);margin:0}
+.awrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}#awamt{width:9em;font-size:1.1rem}
+.award .seg{display:inline-flex;border:1px solid var(--deep);border-radius:3px;overflow:hidden}.award .seg button{border:0;background:#fff;color:var(--deep);font:.9rem var(--ui);padding:5px 10px;cursor:pointer}.award .seg button[aria-pressed=true]{background:var(--blue);color:#fff}
+.awprev{margin:4px 0 10px;padding-left:18px;font:.95rem var(--ui)}.lvup{color:var(--blue);font-weight:700}.awundo{margin:-6px 0 12px}
 .plist li.psep{border-bottom:0;border-top:2px solid var(--ink);margin-top:14px;padding:6px 8px 2px;font:600 .64rem var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .plist button,.plist .phead{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.7fr) 56px 64px minmax(0,.6fr);gap:14px;align-items:baseline;width:100%;text-align:left;background:none;border:0;padding:12px 8px;cursor:pointer;color:var(--ink)}
 .plist button:hover,.plist button:focus-visible{background:var(--hi)}
@@ -282,7 +287,8 @@ const setView=v=>{ view=v; $$("#nav button").forEach(x=>x.setAttribute("aria-sel
 // ---------- screens ----------
 function draw(){ const m=$("#main"); if(!api) return;
   const c=chars.find(x=>x.id===openId&&!x.binned); if(!c) openId=null;
-  if(!c){ m.innerHTML=demoNote()+partyHTML(); return; }
+  if(!c){ const f=document.activeElement&&document.activeElement.id; m.innerHTML=demoNote()+partyHTML();
+    if(f==="awamt"){ const i=$("#awamt"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } } return; }
   m.innerHTML=demoNote()+`<div class="mylist"><button class="link backlink" id="tolist">← All characters</button><span class="pgtabs"><button class="btn sec small" id="print">Print</button></span></div>`+sheetHTML(c);
   fillSheet(c,true); m.querySelectorAll("input:not([type=checkbox]),textarea").forEach(x=>x.setAttribute("autocomplete","off")); }
 // the open sheet is part of the address, so the browser's Back button returns to the list
@@ -371,8 +377,39 @@ function extrasHTML(){ const R=chars.filter(c=>c.hidden&&!c.binned), B=chars.fil
 // "In play" characters are listed first, the rest below a divider. The DM ticks "In play" on each sheet;
 // a character never ticked or unticked yet counts as in play if it has experience points.
 const hasXP=c=>typeof c.inplay==="boolean"?c.inplay:+String(c.xp||"").replace(/[^0-9]/g,"")>0;
+// ---------- Award XP (DM only): shown on a device that opened the party link once with "&dm" on the end ----------
+// It isn't a lock (anyone with the link can change sheets anyway); it just keeps the button off the players' screens.
+const DMDEV=(()=>{ if(/[#&?]dm(\b|=)/.test(location.hash+location.search)) LS.set("pt-dm",true); return !!LS.get("pt-dm",false); })();
+let award=null;   // {ids:Set, each:false, amt:""} while the Award XP box is open
+const AWKEY=()=>"pt-lastaward-"+PARTY;
+// Adds n experience points to an XP box. One total: added to it. One number per class ("10,000/10,000/10,000"):
+// shared evenly between them (PHB: a multi-classed character's experience is divided evenly), any odd point to the first.
+function addXP(xp,n,cls){ const raw=String(xp||"").trim(), parts=raw?raw.split(/[\/|;]/):[""], k=parseClasses(cls).length;
+  const f=v=>(raw.includes(",")||v>=10000)?v.toLocaleString("en-US"):String(v), val=x=>parseInt(String(x).replace(/[^\d]/g,""),10)||0;
+  if(parts.length>1&&parts.length===k){ const per=Math.floor(n/k), extra=n-per*k; return parts.map((x,i)=>f(val(x)+per+(i?0:extra))).join("/"); }
+  return f(parts.reduce((a,x)=>a+val(x),0)+n); }
+function awardShares(){ if(!award) return []; const n=parseInt(String(award.amt).replace(/[^\d]/g,""),10)||0, who=chars.filter(c=>award.ids.has(c.id)&&!c.binned);
+  if(!n||!who.length) return []; const each=award.each?n:Math.floor(n/who.length);
+  return who.map(c=>{ const xp=addXP(c.xp,each,c.cls), before=levelCalc(c)||String(c.level||""), after=levelCalc({...c,xp})||before; return {c,each,xp,before,after}; }); }
+function awardPrev(){ const S=awardShares(); if(!S.length) return `<p class="hint">Tick who played and type the XP.</p>`;
+  return `<ul class="awprev">${S.map(x=>`<li><b>${esc(x.c.name||"Unnamed")}</b> +${x.each.toLocaleString("en-US")} → ${esc(x.xp)}${x.after!==x.before?` <span class="lvup">level ${esc(x.before)} → ${esc(x.after)}</span>`:""}</li>`).join("")}</ul>`; }
+function awardHTML(){ const last=LS.get(AWKEY(),null);
+  const undo=last?`<div class="awundo"><span class="hint">Last award: ${esc(last.what)}</span> <button class="btn sec small" id="awundo">Undo it</button></div>`:"";
+  if(!award) return undo;
+  const L=chars.filter(c=>!c.binned&&!c.hidden).sort((a,b)=>(hasXP(b)-hasXP(a))||(a.name||"").localeCompare(b.name||""));
+  return `<div class="award"><div class="awtop"><b>Award XP</b><button class="link" id="awx">Cancel</button></div>
+    <div class="awwho">${L.map(c=>`<label><input type="checkbox" data-aw="${esc(c.id)}"${award.ids.has(c.id)?" checked":""}> ${esc(c.name||"Unnamed")}</label>`).join("")}</div>
+    <div class="awrow"><input id="awamt" inputmode="numeric" autocomplete="off" placeholder="XP" value="${esc(award.amt)}">
+      <span class="seg"><button data-awm="split" aria-pressed="${!award.each}">split between them</button><button data-awm="each" aria-pressed="${award.each}">each</button></span></div>
+    <div id="awprev">${awardPrev()}</div>
+    <button class="btn" id="awgo">Award</button></div>`+undo; }
+// A sheet never opened since level-from-XP arrived has no record yet of what XP last gave; take it from the old XP first,
+// so a level and saves that match the old XP still count as the table's to update.
+function applyXP(list){ list.forEach(({c,xp})=>{ const pre={};
+  if(c.lvt==null){ const l=levelCalc(c); if(l) pre.lvt=l; } if(c.svt==null){ const t=saveCalc(c); if(t) pre.svt=t.v.join(","); }
+  queue(c.id,{...pre,xp}); autoLevel(c); autoSaves(c); }); }
 function partyHTML(){ const P=chars.filter(c=>!c.binned&&(!c.hidden||showRetired)).sort((a,b)=>(hasXP(b)-hasXP(a))||(a.name||"").localeCompare(b.name||""));
-  const head=`<div class="listhead"><h2>The party</h2><button class="btn sec" id="new">＋ New character</button></div>`;
+  const head=`<div class="listhead"><h2>The party</h2>${DMDEV&&!award?`<button class="btn sec" id="award">Award XP</button> `:""}<button class="btn sec" id="new">＋ New character</button></div>`+(DMDEV?awardHTML():"");
   if(!P.length) return head+`<p>No characters yet. Press <b>New character</b> to make one.</p>`+extrasHTML()+shareHTML();
   return head+`<p class="hint" style="margin:0 0 8px">Choose a character to open the full sheet.</p><ul class="plist"><li class="phead" aria-hidden="true"><span></span><span></span><span>AC</span><span>THAC0</span><span></span></li>${P.map(c=>`<li><button data-open="${esc(c.id)}"><span class="pn">${esc(c.name||"Unnamed character")}${c.hidden?` <span class="tag">Retired</span>`:""}</span>${(()=>{ const d=[c.race,[c.cls,c.level&&(c.cls?c.level:"level "+c.level)].filter(Boolean).join(" ")].filter(Boolean).join(" · "); return `<span class="pd" title="${esc(d)}">${esc(d)}</span>`; })()}<span class="pnum" aria-label="Armor Class">${esc(c.ac||"—")}</span><span class="pnum" aria-label="THAC0">${esc(c.thac0||"—")}</span><span class="pp">${c.player?esc(c.player):""}</span></button></li>`).map((h,i)=>(i>0&&hasXP(P[i-1])&&!hasXP(P[i])?`<li class="psep" aria-hidden="true">Not in play</li>`:"")+h).join("")}</ul>`+extrasHTML()+shareHTML(); }
 function shareHTML(){ return `<div class="share"><span class="hint">Invite players with this link. Anyone who has it can see and change the sheets, so share it only with your group.</span><input id="plink" readonly value="${esc(partyLink())}" aria-label="Party link"><button class="btn sec small" id="copylink">Copy the link</button></div>`; }
@@ -402,7 +439,18 @@ $("#main").addEventListener("click",async ev=>{ const b=ev.target.closest("butto
     b.disabled=true; const B=chars.filter(c=>c.binned&&(binTarget==="all"||c.id===binTarget)), gone=new Set(B.map(c=>c.id)); try{ for(const c of B){ delete pending[c.id]; await api.remove(c.id); mine.delete(c.id); } saveMine(); chars=chars.filter(c=>!gone.has(c.id)); draw(); }catch(e){ b.disabled=false; $("#binmsg").textContent=failMsg(e).replace("Not saved","Not deleted"); } return; }
   if(b.dataset.restore){ queue(b.dataset.restore,{binned:false}); await flush(); draw(); return; }
   if(b.id==="retired"){ showRetired=!showRetired; draw(); return; }
+  if(b.id==="award"){ award={ids:new Set(chars.filter(c=>!c.binned&&!c.hidden&&hasXP(c)).map(c=>c.id)),each:false,amt:""}; draw(); setTimeout(()=>{ const i=$("#awamt"); if(i) i.focus(); },30); return; }
+  if(b.id==="awx"){ award=null; draw(); return; }
+  if(b.dataset.awm){ award.each=b.dataset.awm==="each"; document.querySelectorAll("[data-awm]").forEach(x=>x.setAttribute("aria-pressed",String(x===b))); $("#awprev").innerHTML=awardPrev(); return; }
+  if(b.id==="awgo"){ const S=awardShares(); if(!S.length) return;
+    LS.set(AWKEY(),{what:S.map(x=>`${x.c.name||"Unnamed"} +${x.each.toLocaleString("en-US")}`).join(", "),old:S.map(x=>[x.c.id,String(x.c.xp??"")])});
+    applyXP(S); award=null; draw(); status("XP awarded."); return; }
+  if(b.id==="awundo"){ const last=LS.get(AWKEY(),null); if(!last) return;
+    applyXP(last.old.map(([id,xp])=>({c:chars.find(x=>x.id===id),xp})).filter(x=>x.c)); try{ localStorage.removeItem(AWKEY()); }catch(e){} draw(); status("Award undone."); return; }
   if(b.id==="iamdm"){ $("#dmstart").hidden=false; b.hidden=true; return; } });
+$("#main").addEventListener("input",ev=>{ const t=ev.target;
+  if(award&&(t.id==="awamt"||t.dataset.aw)){ if(t.id==="awamt") award.amt=t.value; else if(t.checked) award.ids.add(t.dataset.aw); else award.ids.delete(t.dataset.aw); const pv=$("#awprev"); if(pv) pv.innerHTML=awardPrev(); } });
+$("#main").addEventListener("keydown",ev=>{ if(award&&ev.target.id==="awamt"&&ev.key==="Enter"){ ev.preventDefault(); const g=$("#awgo"); if(g) g.click(); } });
 $("#main").addEventListener("input",ev=>{ const el=ev.target, sh=$("#sheet"); if(!sh||!sh.contains(el)) return; const id=sh.dataset.id, c=chars.find(x=>x.id===id); if(!c) return;
   if(el.dataset.f){ queue(id,{[el.dataset.f]:el.type==="checkbox"?el.checked:el.value}); sh.querySelectorAll(`[data-f="${el.dataset.f}"]`).forEach(x=>{ if(x!==el&&x.type!=="checkbox") x.value=el.value; }); const pv=sh.querySelector(`[data-pv="${el.dataset.f}"]`); if(pv) pv.textContent=el.value; if(el.dataset.f==="name"){ const pk=document.querySelector(`.pick[data-open="${CSS.escape(id)}"]`); if(pk) pk.textContent=el.value||"Unnamed"; } if(["cls","xp"].includes(el.dataset.f)) autoLevel(c);
     if(["cls","xp","level","race","con"].includes(el.dataset.f)){ autoSaves(c); fillSheet(c,false); }
