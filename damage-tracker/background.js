@@ -281,11 +281,11 @@ const CARD = ID + "/card", cardChan = new BroadcastChannel(ID + "/card");
 let cardOpen = false, cardId = null;
 cardChan.onmessage = (e) => { if (e.data && e.data.closed) { cardOpen = false; cardId = null; } };
 async function showCard(t, force) {
-  if (!t || charFor(t) || t.layer !== "CHARACTER") return;
+  if (!t || charFor(t) || isPC(t) || t.layer !== "CHARACTER") return;
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=38&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=39&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
@@ -329,6 +329,11 @@ let sheetChars = [];
 const norm = (x) => String(x || "").trim().toLowerCase();
 const sameName = (a, b) => { a = norm(a); b = norm(b); if (!a || !b) return false; if (a === b) return true; const wb = b.split(/\s+/); return a.split(/\s+/).some((w) => w.length > 2 && wb.includes(w)); };
 const numOf = (v) => { const n = parseInt(String(v ?? "").replace(/[^\d-]/g, ""), 10); return isNaN(n) ? null : n; };
+// Any character on the party sheets (even one with no hit points filled in yet) is a PC: the monster card never opens for them.
+function isPC(t) {
+  const name = (t.text && t.text.plainText) || t.name || "", all = sheetChars.filter((c) => !c.binned && c.name);
+  return all.some((c) => norm(c.name) === norm(name) || sameName(name, c.name));
+}
 function charFor(t) {
   const name = (t.text && t.text.plainText) || t.name || "", live = sheetChars.filter((c) => !c.binned && !c.hidden && c.name && numOf(c.hpmax) !== null);
   return live.find((c) => norm(c.name) === norm(name)) || live.find((c) => sameName(name, c.name)) || null;
