@@ -53,8 +53,7 @@ const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v === n
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const lib = () => LS.get("dt-kinds", {});
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const LINES = [["at", "Attacks", "e.g. 1"], ["dm", "Damage", "e.g. 1d8 (weapon)"], ["mv", "Move", "e.g. 9"], ["ml", "Morale", "e.g. 11"], ["sp", "Special", "attacks and defences"],
-  ["spl", "Spells", "e.g. Cure light wounds ×2, Hold person"]];
+const LINES = [["at", "Attacks"], ["dm", "Damage"], ["mv", "Move"], ["ml", "Morale"], ["sp", "Special"], ["spl", "Spells"]];
 const CAST = ID + "/cast";   // this token's spells already cast: { "hold person": 1 }
 // Spell names from the Spell Book, so a typed name links to its entry (and gets the book's spelling).
 let BOOK = null;
@@ -243,12 +242,12 @@ function draw() {
       <div><span class="k">THAC0</span><input data-k="th" value="${esc(m[TH] > 0 ? m[TH] : "")}" inputmode="numeric" autocomplete="off"></div>
     </div>
     ${max ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
-    <div class="rows">${LINES.map(([k, l, ph]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" placeholder="${ph}" autocomplete="off">`).join("")}</div>
+    <div class="rows">${LINES.map(([k, l]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" autocomplete="off">`).join("")}</div>
     ${spellChips(t, st)}
-    <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" placeholder="e.g. F4" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
+    <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
       <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
     ${fx.length ? `<div class="fx">${fx.map((f, i) => `<button data-end="${i}" title="End this effect">${esc(f.n)}${f.left ? " " + f.left : ""} ✕</button>`).join("")}</div>` : ""}
-    <textarea data-k="note" placeholder="Note for this one (e.g. carries the cellar key)">${esc(m[NOTE] || "")}</textarea>`;
+    <textarea data-k="note" placeholder="Note">${esc(m[NOTE] || "")}</textarea>`;
   fit();
 }
 // Refresh what changed without disturbing a box being typed in.
