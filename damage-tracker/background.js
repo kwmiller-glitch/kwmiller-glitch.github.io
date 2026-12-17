@@ -253,11 +253,11 @@ async function syncFx() {
 const asked = new Set();
 async function openSetHP(ms, elementId, at) {
   const url = "/damage-tracker/sethp.html?v=27&ids=" + ms.map((t) => t.id).join(",");
-  if (elementId) return OBR.popover.open({ id: ID + "/sethp", url, width: 420, height: 78, anchorElementId: elementId,
+  if (elementId) return OBR.popover.open({ id: ID + "/sethp", url, width: 420, height: 56, anchorElementId: elementId,
     anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" }, transformOrigin: { horizontal: "CENTER", vertical: "TOP" } });
   let left = 600, top = 300;                                  // next to the token on screen
   try { const p = await toScreen(at || ms[0].position); left = p.x; top = p.y; } catch (e) {}
-  return OBR.popover.open({ id: ID + "/sethp", url, width: 420, height: 78, anchorReference: "POSITION", anchorPosition: { left: left + 28, top: top - 28 },
+  return OBR.popover.open({ id: ID + "/sethp", url, width: 420, height: 56, anchorReference: "POSITION", anchorPosition: { left: left + 28, top: top - 28 },
     anchorOrigin: { horizontal: "LEFT", vertical: "TOP" }, transformOrigin: { horizontal: "LEFT", vertical: "TOP" } });
 }
 
