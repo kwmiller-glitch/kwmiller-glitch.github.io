@@ -40,8 +40,9 @@ function addMenu() {
   });
   OBR.contextMenu.create({
     id: ID + "/card",
-    icons: [{ icon: "/damage-tracker/card.svg", label: "Monster card", filter: { roles: ["GM"], max: 1, every: [onToken, notPC] } }],
-    onClick: (ctx) => { const t = ctx.items[0]; if (t && !charFor(t)) showCard(t, true); },
+    icons: [{ icon: "/damage-tracker/card.svg", label: "Monster card (open or close)", filter: { roles: ["GM"], max: 1, every: [onToken, notPC] } }],
+    // Opens the card, or closes it if it's open: this works even when the card's own page failed to load and has no ✕.
+    onClick: (ctx) => { const t = ctx.items[0]; if (cardOpen) { OBR.popover.close(CARD); cardOpen = false; cardId = null; return; } if (t && !charFor(t)) showCard(t, true); },
   });
   OBR.contextMenu.create({
     id: ID + "/clear",
