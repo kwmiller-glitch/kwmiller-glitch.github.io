@@ -6,9 +6,11 @@ const ID = "spell-book", PANEL = ID + "/panel";
 // The panel says "closed" as it goes away (✕, Esc or a click outside). Clicking the book itself counts as a click
 // outside, so if the panel closed a moment ago that click was meant to close it: don't open it again.
 let closedAt = 0, open = false;
-new BroadcastChannel(ID).onmessage = (m) => { if (m.data === "closed") { closedAt = Date.now(); open = false; } };
+new BroadcastChannel(ID).onmessage = (m) => { if (m.data === "closed") { closedAt = Date.now(); open = false; }
+  else if (m.data && m.data.open) openAt(m.data.open); };          // a monster card asked to look a spell up
+async function openAt(spell) { if (open) { await OBR.popover.close(PANEL); open = false; } closedAt = 0; await toggle(spell); }
 
-async function toggle() {
+async function toggle(spell) {
   if (Date.now() - closedAt < 600) return;
   if (open) { open = false; await OBR.popover.close(PANEL); return; }   // in case Owlbear doesn't count the toolbar as "outside"
   let vw = 1400, vh = 900;
@@ -16,7 +18,7 @@ async function toggle() {
   // On a phone-sized screen the panel takes the screen's width (centred), instead of half of it.
   const phone = vw < 700, width = phone ? vw - 16 : Math.round(Math.min(900, Math.max(560, vw * 0.5))), height = Math.max(420, vh - 110);
   await OBR.popover.open({
-    id: PANEL, url: `/spell-book/spells.html?obr=1&v=9&mw=${width}&mh=${height}`, width, height,   // opens full size; the page then shrinks it to fit (if that fails, it stays usable)
+    id: PANEL, url: `/spell-book/spells.html?obr=1&v=10&mw=${width}&mh=${height}` + (spell ? "&spell=" + encodeURIComponent(spell) : ""), width, height,   // opens full size; the page then shrinks it to fit (if that fails, it stays usable)
     anchorReference: "POSITION", anchorPosition: phone ? { left: Math.round(vw / 2), top: 60 } : { left: vw - 76, top: 66 },
     anchorOrigin: { horizontal: phone ? "CENTER" : "RIGHT", vertical: "TOP" }, transformOrigin: { horizontal: phone ? "CENTER" : "RIGHT", vertical: "TOP" },
   });

@@ -152,6 +152,10 @@ $("#mine").addEventListener("click",()=>onlyMine?closeMine():openMine());
 $("#bk").addEventListener("click",()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify({app:"spelldict",mine},null,1)],{type:"application/json"})); a.download="my-spells.json"; document.body.appendChild(a); a.click(); a.remove(); });
 $("#ld").addEventListener("change",ev=>{ const f=ev.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const o=JSON.parse(r.result); if(o.app!=="spelldict"||!Array.isArray(o.mine)) throw 0; const add=o.mine.filter(k=>SPELLDESC[k]&&!mine.includes(k)); mine=mine.concat(add); store(); draw(); $("#bkmsg").textContent=`Loaded: ${add.length} spell${add.length===1?"":"s"} added.`; }catch(e){ $("#bkmsg").textContent="That file is not a backup from this page."; } ev.target.value=""; }; r.readAsText(f); });
 fill(); draw(); let preSearch=null;
+// Opened at a spell (from a monster card in Owlbear: &spell=Hold Person): search for it and show it.
+{ const want=(new URLSearchParams(location.search).get("spell")||"").trim();
+  if(want){ const k=Object.keys(SPELLDESC).find(k=>k.slice(2).toLowerCase()===want.toLowerCase());
+    q.value=k?k.slice(2):want; preSearch={c:cs.value,l:ls.value,s:ss.value,sel:null}; sel=k||null; draw(); } }
 q.addEventListener("input",()=>{ const t=q.value.trim();
   if(t&&!preSearch){ preSearch={c:cs.value,l:ls.value,s:ss.value,sel}; ls.value=""; ss.value=""; if(cs.value==="W"||cs.value==="P") cs.value=""; fill(); }
   else if(!t&&preSearch){ cs.value=preSearch.c; fill(); ls.value=preSearch.l; ss.value=preSearch.s; sel=preSearch.sel; preSearch=null; }

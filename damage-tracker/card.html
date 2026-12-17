@@ -21,6 +21,10 @@ input::placeholder,textarea::placeholder{color:rgba(255,255,255,.28)}
 .rows input{width:100%}
 .sv{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--muted)}
 .sv input{width:64px;font-size:12px;padding:2px 5px}.sv .nums{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spl{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0}.sp{display:inline-flex;border:1px solid rgba(140,200,255,.45);border-radius:6px;overflow:hidden;font-size:12.5px}
+.sp button{border:0;background:rgba(140,200,255,.14);color:#fff;font:inherit;font-family:inherit;padding:2px 7px;cursor:pointer}.sp button:hover{background:rgba(140,200,255,.3)}
+.sp .tk{background:transparent;color:#8cc8ff;padding:2px 6px;border-left:1px solid rgba(140,200,255,.3)}.sp.used{opacity:.45}.sp.used .nm2{text-decoration:line-through}
+.sp.unk{border-style:dashed}.spr{border:0;background:none;color:var(--muted);font-size:12px;cursor:pointer;padding:2px 4px}
 .fx{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.fx button{border:1px solid #b98cff;border-radius:12px;background:transparent;color:#e6d6ff;font:12.5px inherit;font-family:inherit;padding:2px 9px;cursor:pointer}
 textarea{width:100%;margin-top:8px;resize:none;height:44px;font-size:13px}
 .empty{color:var(--muted);padding:10px 0}
@@ -37,7 +41,21 @@ const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v === n
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const lib = () => LS.get("dt-kinds", {});
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const LINES = [["at", "Attacks", "e.g. 1"], ["dm", "Damage", "e.g. 1d8 (weapon)"], ["mv", "Move", "e.g. 9"], ["ml", "Morale", "e.g. 11"], ["sp", "Special", "attacks and defences"]];
+const LINES = [["at", "Attacks", "e.g. 1"], ["dm", "Damage", "e.g. 1d8 (weapon)"], ["mv", "Move", "e.g. 9"], ["ml", "Morale", "e.g. 11"], ["sp", "Special", "attacks and defences"],
+  ["spl", "Spells", "e.g. Cure light wounds ×2, Hold person"]];
+const CAST = ID + "/cast";   // this token's spells already cast: { "hold person": 1 }
+// Spell names from the Spell Book, so a typed name links to its entry (and gets the book's spelling).
+let BOOK = null;
+fetch("/spell-book/spells.html?v=10").then((r) => r.text()).then((h) => { BOOK = {};
+  for (const m of h.matchAll(/"[WP]\|([^"]+)":\s*\[/g)) BOOK[m[1].toLowerCase()] = m[1]; if (tok) refresh(); }).catch(() => {});
+// "Cure light wounds ×2, Hold person" → [{ n: "Cure Light Wounds", key: "cure light wounds", count: 2, known: true }, …]
+function spellList(txt) {
+  return String(txt || "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean).map((x) => {
+    let count = 1, m = x.match(/^(.*?)\s*[×x*]\s*(\d+)$/i) || x.match(/^(\d+)\s*[×x*]?\s+(.*)$/i);
+    if (m) { if (/^\d+$/.test(m[1])) { count = +m[1]; x = m[2]; } else { x = m[1]; count = +m[2]; } }
+    const key = x.toLowerCase(), book = BOOK && BOOK[key];
+    return { n: book || x, key, count: Math.max(1, Math.min(9, count)), known: !BOOK || !!book }; });
+}
 
 // Saving throws, kept small: type "F4" (saves as a 4th-level fighter, as most monsters do by Hit Dice) or the five numbers.
 const SAVE_TABLE = {
@@ -56,6 +74,14 @@ function saves(txt) {
 const SV_NAMES = ["Para/poison/death", "Rod/staff/wand", "Petrify/polymorph", "Breath", "Spell"];
 
 const statsOf = (t) => Object.assign({}, (t && t.metadata[STATS]) || {});
+// One button per memorised spell (a spell ×2 gets two): click the name to read it in the Spell Book, ✓ to mark it cast.
+function spellChips(t, st) {
+  const L = spellList(st.spl); if (!L.length) return "";
+  const used = t.metadata[CAST] || {}; let any = false;
+  const chips = L.flatMap((s) => Array.from({ length: s.count }, (_, i) => { const u = i < (used[s.key] || 0); if (u) any = true;
+    return `<span class="sp${u ? " used" : ""}${s.known ? "" : " unk"}"><button class="nm2" data-spell="${esc(s.n)}" title="${s.known ? "Read it in the Spell Book" : "Not found in the Spell Book: check the spelling"}">${esc(s.n)}</button><button class="tk" data-cast="${esc(s.key)}" data-i="${i}" title="${u ? "Not cast after all" : "Mark as cast"}">${u ? "↶" : "✓"}</button></span>`; }));
+  return `<div class="spl">${chips.join("")}${any ? `<button class="spr" id="rest" title="All spells back (after rest and study)">↺ rested</button>` : ""}</div>`;
+}
 function draw() {
   if (!tok) { app.innerHTML = `<p class="empty">Select a monster.</p>`; fit(); return; }
   const t = tok, m = t.metadata, max = +m[MAX] || 0, dmg = +m[DMG] || 0, hp = max - dmg, st = statsOf(t), sv = saves(st.sv);
@@ -70,6 +96,7 @@ function draw() {
     </div>
     ${max ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
     <div class="rows">${LINES.map(([k, l, ph]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" placeholder="${ph}" autocomplete="off">`).join("")}</div>
+    ${spellChips(t, st)}
     <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" placeholder="e.g. F4" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
       <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
     ${fx.length ? `<div class="fx">${fx.map((f, i) => `<button data-end="${i}" title="End this effect">${esc(f.n)}${f.left ? " " + f.left : ""} ✕</button>`).join("")}</div>` : ""}
@@ -126,6 +153,11 @@ app.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagNa
 app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }
   if (b.id === "x") return close();
   if (b.dataset.hp) { const d = +b.dataset.hp; await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const n = Math.max(0, (+x.metadata[DMG] || 0) + d); if (n) x.metadata[DMG] = n; else delete x.metadata[DMG]; } }); return; }
+  if (b.dataset.spell) { try { new BroadcastChannel("spell-book").postMessage({ open: b.dataset.spell }); } catch (err) {} return; }
+  if (b.dataset.cast) { const k = b.dataset.cast, i = +b.dataset.i;
+    await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const u = Object.assign({}, x.metadata[CAST] || {}), n = u[k] || 0;
+      u[k] = i < n ? n - 1 : n + 1; if (!u[k]) delete u[k]; if (Object.keys(u).length) x.metadata[CAST] = u; else delete x.metadata[CAST]; } }); return; }
+  if (b.id === "rest") { await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) delete x.metadata[CAST]; }); return; }
   if (b.dataset.end !== undefined) { const i = +b.dataset.end; await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const l = (x.metadata[FX] || []).filter((_, j) => j !== i); if (l.length) x.metadata[FX] = l; else delete x.metadata[FX]; } }); }
 });
 function close() { chan.postMessage({ closed: true }); OBR.popover.close(POP); }
