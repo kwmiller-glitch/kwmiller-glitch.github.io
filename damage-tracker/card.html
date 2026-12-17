@@ -4,7 +4,7 @@
 html,body{margin:0;background:#1f2333;color:#fff;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;overflow:hidden}
 main{padding:10px 12px 10px}
 .top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.top h1{font-size:17px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .nm{font:700 17px inherit;font-family:inherit;flex:1;background:transparent;padding:2px 4px;margin-left:-4px}.top .nm:hover{background:var(--field)}
 .x{border:0;background:none;color:#fff;font-size:18px;cursor:pointer;padding:0 2px;opacity:.8}.x:hover{opacity:1}
 input,textarea{font:inherit;color:#fff;background:var(--field);border:1px solid transparent;border-radius:5px;padding:3px 6px;min-width:0;box-sizing:border-box}
 input:hover,textarea:hover{border-color:var(--line)}input:focus,textarea:focus{outline:none;border-color:#8cc8ff;background:rgba(0,0,0,.45)}
@@ -63,7 +63,7 @@ function draw() {
   const t = tok, m = t.metadata, max = +m[MAX] || 0, dmg = +m[DMG] || 0, hp = max - dmg, st = statsOf(t), sv = saves(st.sv);
   const cls = !max ? "" : hp <= 0 ? "down" : hp * 2 <= max ? "half" : "ok";
   const fx = Array.isArray(m[FX]) ? m[FX] : [];
-  app.innerHTML = `<div class="top"><h1 title="${esc(t.name)}">${esc((t.text && t.text.plainText) || t.name || "Monster")}</h1><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
+  app.innerHTML = `<div class="top"><input class="nm" data-k="name" value="${esc((t.text && t.text.plainText) || t.name || "")}" placeholder="Name" title="Click to rename this token" autocomplete="off"><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
     <div class="big">
       <div><span class="k">AC</span><input data-k="ac" value="${esc(Number.isInteger(m[AC]) ? m[AC] : "")}" autocomplete="off"></div>
       <div><span class="k">HP</span><div class="hp"><span class="cur ${cls}">${max ? hp : dmg ? "−" + dmg : "–"}</span><span class="sl">/</span><input data-k="max" value="${max || ""}" inputmode="numeric" autocomplete="off" style="font-size:15px;width:42px" title="Maximum hit points">
@@ -103,6 +103,11 @@ async function load(newId) {
 }
 async function save(k, raw) {
   if (!tok) return; const v = String(raw).trim(), key = kindKey(tok);
+  if (k === "name") {                                            // renames the token (its label on the map and in the list)
+    if (!v) { draw(); return; }
+    await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) { d.name = v;
+      if (d.text) { d.text.plainText = v; if (Array.isArray(d.text.richText)) d.text.richText = [{ type: "paragraph", children: [{ text: v }] }]; } } });
+    const [t] = await OBR.scene.items.getItems([tok.id]); tok = t || tok; draw(); return; }
   if (k === "max" || k === "note") {                               // this token only
     await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) {
       if (k === "note") { if (v) d.metadata[NOTE] = v; else delete d.metadata[NOTE]; }

@@ -141,13 +141,16 @@ async function flush() {
 
 // The "−7" labels under damaged tokens are local items: they exist on the GM's screen only.
 let busy = false, again = false;
+const SHOW_LABELS = false;
 async function sync() {
   if (busy) { again = true; return; } busy = true;
   try {
     const dmgOf = (i) => Math.max(0, (+i.metadata[DMG] || 0) + delta(i.id));
     const maxOf = (i) => (Number.isInteger(i.metadata[MAX]) && i.metadata[MAX] > 0 ? i.metadata[MAX] : 0);
     const acOf = (i) => (Number.isInteger(i.metadata[AC]) ? i.metadata[AC] : null);
-    const tokens = (await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && (dmgOf(i) > 0 || maxOf(i) > 0 || acOf(i) !== null)));
+    // The labels over monsters are switched off now that the monster card shows all of this; any left on the map are removed.
+    // (Set SHOW_LABELS to true to bring them back.)
+    const tokens = !SHOW_LABELS ? [] : (await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && (dmgOf(i) > 0 || maxOf(i) > 0 || acOf(i) !== null)));
     // With hit points rolled: "8/11", green above half, amber at half or below, red at 0 or less. Without: "−3" in red.
     // With an AC typed in, it goes first: "AC 5 · 8/11" (or just "AC 5" before any damage or hit points).
     const look = (t) => { const d = dmgOf(t), m = maxOf(t), ac = acOf(t), pre = ac === null ? "" : "AC " + ac;
@@ -284,7 +287,7 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=28&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=29&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
