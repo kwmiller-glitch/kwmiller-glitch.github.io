@@ -240,7 +240,7 @@ function draw() {
       <div><span class="k">THAC0</span><input data-k="th" value="${esc(m[TH] > 0 ? m[TH] : "")}" inputmode="numeric" autocomplete="off"></div>
     </div>
     ${max ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
-    <div class="rows">${LINES.map(([k, l, ph]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" placeholder="${ph}" autocomplete="off">`).join("")}</div>
+    <div class="rows">${LINES.map(([k, l, ph]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" title="${esc(st[k] || "")}" placeholder="${ph}" autocomplete="off">`).join("")}</div>
     ${spellChips(t, st)}
     <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" placeholder="e.g. F4" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
       <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
