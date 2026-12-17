@@ -23,8 +23,6 @@ input::placeholder,textarea::placeholder{color:rgba(255,255,255,.28)}
 .sv input{width:64px;font-size:12px;padding:2px 5px}.sv .nums{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fx{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.fx button{border:1px solid #b98cff;border-radius:12px;background:transparent;color:#e6d6ff;font:12.5px inherit;font-family:inherit;padding:2px 9px;cursor:pointer}
 textarea{width:100%;margin-top:8px;resize:none;height:44px;font-size:13px}
-.foot{margin-top:6px;font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;align-items:center}
-.foot label{display:flex;align-items:center;gap:4px;cursor:pointer}
 .empty{color:var(--muted);padding:10px 0}
 </style></head><body><main id="app"><p class="empty">Select a monster.</p></main>
 <script type="module">
@@ -75,13 +73,8 @@ function draw() {
     <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" placeholder="e.g. F4" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
       <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
     ${fx.length ? `<div class="fx">${fx.map((f, i) => `<button data-end="${i}" title="End this effect">${esc(f.n)}${f.left ? " " + f.left : ""} ✕</button>`).join("")}</div>` : ""}
-    <textarea data-k="note" placeholder="Note for this one (e.g. carries the cellar key)">${esc(m[NOTE] || "")}</textarea>
-    <div class="foot"><span id="same"></span><label><input type="checkbox" id="auto"${LS.get("dt-card-auto", true) ? " checked" : ""}> Open when I select a monster</label></div>`;
-  sameCount(); fit();
-}
-async function sameCount() {
-  const k = kindKey(tok), n = (await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && kindKey(i) === k)).length, el = document.getElementById("same");
-  if (el) el.textContent = n > 1 ? `Lines shared by every ${kindName(tok)} here (${n})` : "";
+    <textarea data-k="note" placeholder="Note for this one (e.g. carries the cellar key)">${esc(m[NOTE] || "")}</textarea>`;
+  fit();
 }
 // Refresh what changed without disturbing a box being typed in.
 function refresh() {
@@ -128,7 +121,6 @@ async function save(k, raw) {
     L[key] = { stats: t.metadata[STATS] || {}, ac: Number.isInteger(t.metadata[AC]) ? t.metadata[AC] : null, th: t.metadata[TH] > 0 ? t.metadata[TH] : null }; LS.set("dt-kinds", L); }
 }
 app.addEventListener("change", (e) => { const el = e.target;
-  if (el.id === "auto") { LS.set("dt-card-auto", el.checked); chan.postMessage({ auto: el.checked }); return; }
   if (el.dataset.k) save(el.dataset.k, el.value); });
 app.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); } });
 app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }

@@ -278,16 +278,14 @@ async function openSetHP(ms, elementId, at) {
 // ---------- the monster card: everything about one monster, on the GM's screen only ----------
 // It opens at the right edge when a monster is selected (or hit with the damage tool), and follows each new one.
 const CARD = ID + "/card", cardChan = new BroadcastChannel(ID + "/card");
-let cardOpen = false, cardId = null, cardAuto = true;
-try { cardAuto = JSON.parse(localStorage.getItem("dt-card-auto") ?? "true"); } catch (e) {}
-cardChan.onmessage = (e) => { if (e.data && e.data.closed) { cardOpen = false; cardId = null; } if (e.data && "auto" in e.data) cardAuto = e.data.auto; };
+let cardOpen = false, cardId = null;
+cardChan.onmessage = (e) => { if (e.data && e.data.closed) { cardOpen = false; cardId = null; } };
 async function showCard(t, force) {
   if (!t || charFor(t) || t.layer !== "CHARACTER") return;
-  if (!force && !cardAuto && !cardOpen) return;
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=29&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=30&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
