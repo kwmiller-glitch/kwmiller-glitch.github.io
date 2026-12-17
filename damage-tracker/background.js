@@ -1,5 +1,5 @@
-import OBR, { buildText } from "./obr-sdk.js?v=25";
-import { ID, DMG, PC, LABEL, MAX, FX, FXL, AC } from "./shared.js?v=25";
+import OBR, { buildText } from "./obr-sdk.js?v=28";
+import { ID, DMG, PC, LABEL, MAX, FX, FXL, AC } from "./shared.js?v=28";
 
 // ▼ ▲ and Clear on the token menu, for the GM only, on tokens (the CHARACTER layer) not marked as PCs.
 const notPC = { key: ["metadata", PC], value: true, operator: "!=" };
@@ -39,6 +39,11 @@ function addMenu() {
     onClick: (ctx, elementId) => { const ms = ctx.items.filter((t) => !charFor(t)); if (ms.length) openSetHP(ms, elementId); },
   });
   OBR.contextMenu.create({
+    id: ID + "/card",
+    icons: [{ icon: "/damage-tracker/card.svg", label: "Monster card", filter: { roles: ["GM"], max: 1, every: [onToken, notPC] } }],
+    onClick: (ctx) => { const t = ctx.items[0]; if (t && !charFor(t)) showCard(t, true); },
+  });
+  OBR.contextMenu.create({
     id: ID + "/clear",
     icons: [{ icon: "/damage-tracker/clear.svg", label: "Clear damage", filter: { roles: ["GM"], every: [onToken, damaged] } }],
     onClick: (ctx) => change(ctx.items, () => 0),
@@ -70,6 +75,7 @@ function addTool() {
       // A monster with no hit points yet: the first click asks for them (a small box by the token), instead of counting
       // damage. Alt + click asks again any time. Press Esc in the box to skip, and later clicks just count damage.
       if (!c && (event.altKey || (!(+t.metadata[MAX] > 0) && !asked.has(t.id)))) { asked.add(t.id); openSetHP([t], null, event.pointerPosition); return; }
+      if (!c) showCard(t);                                   // the card follows the monster being hit
       if (c) bumpHP(c, event.shiftKey ? -1 : 1, t.id);      // a PC: straight off their hit points on the sheet
       else bump(t.id, event.shiftKey ? -1 : 1);
       if (!event.shiftKey) wake(t);                         // a sleeper who takes damage wakes up
@@ -203,7 +209,7 @@ async function endAllFx(t) {
 async function openFx(t, at) {
   let left = 600, top = 300;
   try { const p = await toScreen(at || t.position); left = p.x; top = p.y; } catch (e) {}
-  OBR.popover.open({ id: ID + "/fx", url: "/damage-tracker/fx.html?v=25&id=" + t.id, width: 330, height: 190, anchorReference: "POSITION",
+  OBR.popover.open({ id: ID + "/fx", url: "/damage-tracker/fx.html?v=28&id=" + t.id, width: 330, height: 190, anchorReference: "POSITION",
     anchorPosition: { left: left + 28, top: top - 30 }, anchorOrigin: { horizontal: "LEFT", vertical: "TOP" }, transformOrigin: { horizontal: "LEFT", vertical: "TOP" } });
 }
 let lastRound = null;
@@ -265,6 +271,28 @@ async function openSetHP(ms, elementId, at) {
 // "Roll hit points" (token menu, GM only) on one or more selected monsters; then roll their hit dice in the dice tray.
 // Each finished roll you make (every die added up, plus any +/- bonus) becomes the next selected monster's hit points,
 // and any damage already on it is cleared. Waits 3 minutes. Hidden rolls can't be read, so roll them openly.
+// ---------- the monster card: everything about one monster, on the GM's screen only ----------
+// It opens at the right edge when a monster is selected (or hit with the damage tool), and follows each new one.
+const CARD = ID + "/card", cardChan = new BroadcastChannel(ID + "/card");
+let cardOpen = false, cardId = null, cardAuto = true;
+try { cardAuto = JSON.parse(localStorage.getItem("dt-card-auto") ?? "true"); } catch (e) {}
+cardChan.onmessage = (e) => { if (e.data && e.data.closed) { cardOpen = false; cardId = null; } if (e.data && "auto" in e.data) cardAuto = e.data.auto; };
+async function showCard(t, force) {
+  if (!t || charFor(t) || t.layer !== "CHARACTER") return;
+  if (!force && !cardAuto && !cardOpen) return;
+  if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
+  cardOpen = true; cardId = t.id;
+  let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=28&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+    anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
+    transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
+}
+let lastSel = "";
+async function onSelect(sel) {
+  const key = (sel || []).join(","); if (key === lastSel) return; lastSel = key;
+  if (!sel || sel.length !== 1) return;
+  const [t] = await OBR.scene.items.getItems(sel); if (t) showCard(t);
+}
 const DICE = "rodeo.owlbear.dice/";
 let rollQueue = [], rollAt = 0, seenRoll = "";
 const rollKeyOf = (m) => { const r = m[DICE + "roll"]; if (!r) return ""; const ids = []; const walk = (d) => (d.dice || []).forEach((x) => (x && x.id ? ids.push(x.id) : x && walk(x))); walk(r); return ids.join(","); };
@@ -355,7 +383,7 @@ OBR.onReady(async () => {
   addTool(); connectSheets();
   // Every time the damage tool is picked, it starts in Damage mode, even if it was left on Effects last time.
   OBR.tool.onToolChange((id) => { if (id === TOOL) OBR.tool.getActiveToolMode().then((m) => { if (m !== MODE) OBR.tool.activateMode(TOOL, MODE); }).catch(() => {}); });
-  OBR.player.onChange((p) => onMyRoll(p.metadata || {}));
+  OBR.player.onChange((p) => { onMyRoll(p.metadata || {}); onSelect(p.selection); });
   let unsub = null;
   const start = () => { if (unsub) unsub(); unsub = OBR.scene.items.onChange(() => sync()); sync(); };
   if (await OBR.scene.isReady()) start();

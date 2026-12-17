@@ -1,0 +1,142 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Monster card</title>
+<style>
+:root{--line:rgba(255,255,255,.16);--muted:#b8bfcc;--field:rgba(0,0,0,.28)}
+html,body{margin:0;background:#1f2333;color:#fff;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;overflow:hidden}
+main{padding:10px 12px 10px}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.top h1{font-size:17px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x{border:0;background:none;color:#fff;font-size:18px;cursor:pointer;padding:0 2px;opacity:.8}.x:hover{opacity:1}
+input,textarea{font:inherit;color:#fff;background:var(--field);border:1px solid transparent;border-radius:5px;padding:3px 6px;min-width:0;box-sizing:border-box}
+input:hover,textarea:hover{border-color:var(--line)}input:focus,textarea:focus{outline:none;border-color:#8cc8ff;background:rgba(0,0,0,.45)}
+input::placeholder,textarea::placeholder{color:rgba(255,255,255,.28)}
+.big{display:grid;grid-template-columns:auto auto auto;gap:6px 14px;align-items:end;margin-bottom:8px}
+.big .k{font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:2px}
+.big input{font-size:20px;font-weight:700;text-align:center;width:52px;padding:2px 4px}
+.hp{display:flex;align-items:center;gap:4px}.hp .cur{font-size:20px;font-weight:700;min-width:30px;text-align:right}.hp .sl{color:var(--muted)}
+.hp button{border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fff;border-radius:5px;width:24px;height:24px;cursor:pointer;font:700 14px inherit;font-family:inherit;padding:0}
+.ok{color:#8ff09a}.half{color:#ffc94d}.down{color:#ff5a5a}
+.bar{height:5px;border-radius:3px;background:rgba(255,255,255,.12);margin:0 0 10px;overflow:hidden}.bar i{display:block;height:100%}
+.rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 8px;align-items:center}
+.rows label{font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.rows input{width:100%}
+.sv{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--muted)}
+.sv input{width:64px;font-size:12px;padding:2px 5px}.sv .nums{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.fx button{border:1px solid #b98cff;border-radius:12px;background:transparent;color:#e6d6ff;font:12.5px inherit;font-family:inherit;padding:2px 9px;cursor:pointer}
+textarea{width:100%;margin-top:8px;resize:none;height:44px;font-size:13px}
+.foot{margin-top:6px;font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.foot label{display:flex;align-items:center;gap:4px;cursor:pointer}
+.empty{color:var(--muted);padding:10px 0}
+</style></head><body><main id="app"><p class="empty">Select a monster.</p></main>
+<script type="module">
+import OBR from "./obr-sdk.js?v=28";
+import { ID, DMG, MAX, AC, TH, FX, STATS, NOTE, kindName, kindKey } from "./shared.js?v=28";
+// Everything about the selected monster in one place, on the GM's screen only.
+// The kind's lines (AC, THAC0, attacks, damage, movement, morale, saves, special) go to every token of that kind on the map,
+// and are remembered on this computer, so the next "Orc" dropped in already knows them. Hit points and the note are this token's own.
+const app = document.getElementById("app"), POP = ID + "/card", chan = new BroadcastChannel(ID + "/card");
+let id = new URLSearchParams(location.search).get("id"), tok = null;
+const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const lib = () => LS.get("dt-kinds", {});
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const LINES = [["at", "Attacks", "e.g. 1"], ["dm", "Damage", "e.g. 1d8 (weapon)"], ["mv", "Move", "e.g. 9"], ["ml", "Morale", "e.g. 11"], ["sp", "Special", "attacks and defences"]];
+
+// Saving throws, kept small: type "F4" (saves as a 4th-level fighter, as most monsters do by Hit Dice) or the five numbers.
+const SAVE_TABLE = {
+  priest: [[3,10,14,13,16,15],[6,9,13,12,15,14],[9,7,11,10,13,12],[12,6,10,9,12,11],[15,5,9,8,11,10],[18,4,8,7,10,9],[99,2,6,5,8,7]],
+  rogue: [[4,13,14,12,16,15],[8,12,12,11,15,13],[12,11,10,10,14,11],[16,10,8,9,13,9],[20,9,6,8,12,7],[99,8,4,7,11,5]],
+  warrior: [[0,16,18,17,20,19],[2,14,16,15,17,17],[4,13,15,14,16,16],[6,11,13,12,13,14],[8,10,12,11,12,13],[10,8,10,9,9,11],[12,7,9,8,8,10],[14,5,7,6,5,8],[16,4,6,5,4,7],[99,3,5,4,4,6]],
+  wizard: [[5,14,11,13,15,12],[10,13,9,11,13,10],[15,11,7,9,11,8],[20,10,5,7,9,6],[99,8,3,5,7,4]] };
+const GROUP = { f: "warrior", ftr: "warrior", fighter: "warrior", warrior: "warrior", c: "priest", clr: "priest", cleric: "priest", priest: "priest",
+  t: "rogue", thief: "rogue", rogue: "rogue", m: "wizard", mu: "wizard", mage: "wizard", wizard: "wizard" };
+function saves(txt) {
+  const s = String(txt || "").trim().toLowerCase(); if (!s) return null;
+  const m = s.match(/^([a-z]+)\s*-?\s*(\d+)$/);
+  if (m && GROUP[m[1]]) { const T = SAVE_TABLE[GROUP[m[1]]], lv = +m[2]; return (T.find((r) => lv <= r[0]) || T[T.length - 1]).slice(1); }
+  const n = s.split(/[^\d]+/).filter(Boolean).map(Number); return n.length === 5 ? n : null;
+}
+const SV_NAMES = ["Para/poison/death", "Rod/staff/wand", "Petrify/polymorph", "Breath", "Spell"];
+
+const statsOf = (t) => Object.assign({}, (t && t.metadata[STATS]) || {});
+function draw() {
+  if (!tok) { app.innerHTML = `<p class="empty">Select a monster.</p>`; fit(); return; }
+  const t = tok, m = t.metadata, max = +m[MAX] || 0, dmg = +m[DMG] || 0, hp = max - dmg, st = statsOf(t), sv = saves(st.sv);
+  const cls = !max ? "" : hp <= 0 ? "down" : hp * 2 <= max ? "half" : "ok";
+  const fx = Array.isArray(m[FX]) ? m[FX] : [];
+  app.innerHTML = `<div class="top"><h1 title="${esc(t.name)}">${esc((t.text && t.text.plainText) || t.name || "Monster")}</h1><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
+    <div class="big">
+      <div><span class="k">AC</span><input data-k="ac" value="${esc(Number.isInteger(m[AC]) ? m[AC] : "")}" autocomplete="off"></div>
+      <div><span class="k">HP</span><div class="hp"><span class="cur ${cls}">${max ? hp : dmg ? "−" + dmg : "–"}</span><span class="sl">/</span><input data-k="max" value="${max || ""}" inputmode="numeric" autocomplete="off" style="font-size:15px;width:42px" title="Maximum hit points">
+        <button data-hp="1" title="1 damage">−</button><button data-hp="-1" title="Take back 1 damage">+</button></div></div>
+      <div><span class="k">THAC0</span><input data-k="th" value="${esc(m[TH] > 0 ? m[TH] : "")}" inputmode="numeric" autocomplete="off"></div>
+    </div>
+    ${max ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
+    <div class="rows">${LINES.map(([k, l, ph]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" placeholder="${ph}" autocomplete="off">`).join("")}</div>
+    <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" placeholder="e.g. F4" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
+      <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
+    ${fx.length ? `<div class="fx">${fx.map((f, i) => `<button data-end="${i}" title="End this effect">${esc(f.n)}${f.left ? " " + f.left : ""} ✕</button>`).join("")}</div>` : ""}
+    <textarea data-k="note" placeholder="Note for this one (e.g. carries the cellar key)">${esc(m[NOTE] || "")}</textarea>
+    <div class="foot"><span id="same"></span><label><input type="checkbox" id="auto"${LS.get("dt-card-auto", true) ? " checked" : ""}> Open when I select a monster</label></div>`;
+  sameCount(); fit();
+}
+async function sameCount() {
+  const k = kindKey(tok), n = (await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && kindKey(i) === k)).length, el = document.getElementById("same");
+  if (el) el.textContent = n > 1 ? `Lines shared by every ${kindName(tok)} here (${n})` : "";
+}
+// Refresh what changed without disturbing a box being typed in.
+function refresh() {
+  const a = document.activeElement;
+  if (a && a.dataset && a.dataset.k && app.contains(a)) { const saved = { k: a.dataset.k, v: a.value, s: a.selectionStart }; draw();
+    const b = app.querySelector(`[data-k="${saved.k}"]`); if (b) { b.value = saved.v; b.focus(); try { b.setSelectionRange(saved.s, saved.s); } catch (e) {} } }
+  else draw();
+}
+const fit = () => { requestAnimationFrame(() => { try { OBR.popover.setHeight(POP, Math.ceil(app.getBoundingClientRect().height) + 2); } catch (e) {} }); };
+
+async function load(newId) {
+  id = newId; const [t] = id ? await OBR.scene.items.getItems([id]) : []; tok = t || null;
+  // A token new to the map takes its kind's lines from what this computer remembers.
+  if (tok && !tok.metadata[STATS]) { const L = lib()[kindKey(tok)];
+    if (L) { await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) { d.metadata[STATS] = L.stats || {};
+      if (!Number.isInteger(d.metadata[AC]) && Number.isInteger(L.ac)) d.metadata[AC] = L.ac; if (!(d.metadata[TH] > 0) && L.th > 0) d.metadata[TH] = L.th; } });
+      [tok] = await OBR.scene.items.getItems([id]); } }
+  draw();
+}
+async function save(k, raw) {
+  if (!tok) return; const v = String(raw).trim(), key = kindKey(tok);
+  if (k === "max" || k === "note") {                               // this token only
+    await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) {
+      if (k === "note") { if (v) d.metadata[NOTE] = v; else delete d.metadata[NOTE]; }
+      else { const n = parseInt(v.replace(/[^\d]/g, ""), 10); if (n > 0) d.metadata[MAX] = n; else delete d.metadata[MAX]; } } });
+    return; }
+  // the kind's lines: every token of this kind on the map, and this computer's memory of the kind
+  const same = await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && kindKey(i) === key);
+  const num = (s, neg) => { const n = parseInt(s.replace(/[−–]/g, "-").replace(neg ? /[^\d-]/g : /[^\d]/g, ""), 10); return isNaN(n) ? null : n; };
+  const src = tok.metadata;
+  await OBR.scene.items.updateItems(same.map((i) => i.id), (ds) => { for (const d of ds) {
+    // the others of this kind also pick up this one's AC and THAC0 if they have none yet
+    if (!Number.isInteger(d.metadata[AC]) && Number.isInteger(src[AC])) d.metadata[AC] = src[AC];
+    if (!(d.metadata[TH] > 0) && src[TH] > 0) d.metadata[TH] = src[TH];
+    if (k === "ac") { const n = num(v, true); if (n === null) delete d.metadata[AC]; else d.metadata[AC] = n; }
+    else if (k === "th") { const n = num(v); if (n > 0) d.metadata[TH] = n; else delete d.metadata[TH]; }
+    else { const st = Object.assign({}, d.metadata[STATS] || {}); if (v) st[k] = v; else delete st[k]; d.metadata[STATS] = st; } } });
+  const [t] = await OBR.scene.items.getItems([tok.id]); if (t) { const L = lib();
+    L[key] = { stats: t.metadata[STATS] || {}, ac: Number.isInteger(t.metadata[AC]) ? t.metadata[AC] : null, th: t.metadata[TH] > 0 ? t.metadata[TH] : null }; LS.set("dt-kinds", L); }
+}
+app.addEventListener("change", (e) => { const el = e.target;
+  if (el.id === "auto") { LS.set("dt-card-auto", el.checked); chan.postMessage({ auto: el.checked }); return; }
+  if (el.dataset.k) save(el.dataset.k, el.value); });
+app.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); } });
+app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }
+  if (b.id === "x") return close();
+  if (b.dataset.hp) { const d = +b.dataset.hp; await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const n = Math.max(0, (+x.metadata[DMG] || 0) + d); if (n) x.metadata[DMG] = n; else delete x.metadata[DMG]; } }); return; }
+  if (b.dataset.end !== undefined) { const i = +b.dataset.end; await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const l = (x.metadata[FX] || []).filter((_, j) => j !== i); if (l.length) x.metadata[FX] = l; else delete x.metadata[FX]; } }); }
+});
+function close() { chan.postMessage({ closed: true }); OBR.popover.close(POP); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) close(); });
+chan.onmessage = (e) => { if (e.data && e.data.show && e.data.show !== id) load(e.data.show); };
+OBR.onReady(() => {
+  load(id);
+  OBR.scene.items.onChange((items) => { if (!tok) return; const t = items.find((i) => i.id === tok.id); if (!t) { tok = null; draw(); return; }
+    if (JSON.stringify(t.metadata) !== JSON.stringify(tok.metadata) || t.name !== tok.name || (t.text && t.text.plainText) !== (tok.text && tok.text.plainText)) { tok = t; refresh(); } });
+});
+</script></body></html>
