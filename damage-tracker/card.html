@@ -43,6 +43,7 @@ main{position:relative}
 .fxrow button{border:1px solid rgba(185,140,255,.6);background:rgba(185,140,255,.18);color:#fff;border-radius:5px;font:inherit;font-family:inherit;padding:3px 8px;cursor:pointer}
 .fxrow button.q{background:none;border-color:var(--line);color:var(--muted)}
 .peek{position:absolute;box-sizing:border-box;z-index:5;pointer-events:none;background:#2b3046;border:1px solid #8cc8ff;border-radius:5px;padding:3px 6px;font-size:14px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;box-shadow:0 4px 12px rgba(0,0,0,.45)}
+.peek.list{width:auto;max-width:280px;font-size:13px}.peek .pg{display:grid;grid-template-columns:auto auto;gap:1px 14px}.peek .pg b{text-align:right}
 .mmb{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--muted);border-radius:5px;font:700 11px inherit;font-family:inherit;padding:2px 6px;cursor:pointer;letter-spacing:.04em}
 .mmb:hover{color:#fff}.mmb.on{color:#8cc8ff;border-color:rgba(140,200,255,.55)}
 .mm{border:1px solid rgba(140,200,255,.35);border-radius:7px;padding:7px 8px;margin:0 0 9px;background:rgba(0,0,0,.18);font-size:12.5px}
@@ -289,7 +290,7 @@ function drawPC(t, c) {
     ${max && hp !== null ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
     <div class="rows">${ws.length ? `<label>Weapon</label><span class="wpn">${ws.map((w) => `<button data-wact="${w.i}" aria-pressed="${!!act && act.i === w.i}" title="${act && act.i === w.i ? "In use" : "Switch to this (the THAC0 Helper uses it)"}">${esc(w.n + bon(w))}</button>`).join("")}</span>` : ""}
       ${c.move ? `<label>Move</label><span class="rv">${esc(c.move)}</span>` : ""}</div>
-    ${sv.some(Boolean) ? `<div class="sv">Saves <span class="nums" title="${PC_SAVES.map(([, n], i) => n + " " + (sv[i] || "–")).join(" · ")}">${sv.map((x) => x || "–").join(" · ")}</span></div>` : ""}
+    ${sv.some(Boolean) ? `<div class="sv">Saves <span class="nums" data-peek="${esc(PC_SAVES.map(([, n], i) => n + "\t" + (sv[i] || "–")).join("\n"))}">${sv.map((x) => x || "–").join(" · ")}</span></div>` : ""}
     ${fxHTML(t)}`;
   fit();
 }
@@ -339,8 +340,8 @@ function draw() {
     ${max ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
     <div class="rows">${LINES.map(([k, l]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" autocomplete="off">`).join("")}</div>
     ${spellChips(t, st)}
-    <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
-      <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
+    <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" autocomplete="off" data-peek="Type F4 (saves as a 4th-level fighter), C5, T3, M6, or the five numbers">
+      <span class="nums"${sv ? ` data-peek="${esc(SV_NAMES.map((n, i) => n + "\t" + sv[i]).join("\n"))}"` : ""}>${sv ? sv.join(" · ") : ""}</span></div>
     ${fxHTML(t)}
     <textarea data-k="note" placeholder="Note">${esc(m[NOTE] || "")}</textarea>`;
   fit();
@@ -395,6 +396,20 @@ async function save(k, raw) {
 let peek = null;
 function hidePeek() { if (peek) { peek.remove(); peek = null; fit(); } }
 app.addEventListener("mouseover", (e) => {
+  // The saving throws (and the Saves box's hint): a small list just under them, in the same style.
+  const pe = e.target.closest && e.target.closest("[data-peek]");
+  if (pe && pe !== document.activeElement) { hidePeek(); const r = pe.getBoundingClientRect(), a = app.getBoundingClientRect();
+    peek = document.createElement("div"); peek.className = "peek list";
+    const rows = pe.dataset.peek.split("\n").map((l) => l.split("\t"));
+    if (rows.every((x) => x.length === 2)) { const g = document.createElement("div"); g.className = "pg";
+      for (const [k, v] of rows) { const a1 = document.createElement("span"), b1 = document.createElement("b"); a1.textContent = k; b1.textContent = v; g.append(a1, b1); }
+      peek.appendChild(g); } else peek.textContent = pe.dataset.peek;
+    app.appendChild(peek);
+    const left = Math.max(4, Math.min(r.left - a.left, a.width - peek.offsetWidth - 4));
+    peek.style.left = left + "px"; peek.style.top = (r.bottom - a.top + 4) + "px";
+    const need = Math.ceil(r.bottom - a.top + 4 + peek.offsetHeight + 4);
+    if (need > a.height) { try { OBR.popover.setHeight(POP, need + 2); } catch (err) {} }
+    return; }
   const el = e.target; if (!(el.matches && el.matches(".rows input")) || el === document.activeElement || el.scrollWidth <= el.clientWidth + 1) return;
   hidePeek(); const r = el.getBoundingClientRect(), a = app.getBoundingClientRect();
   peek = document.createElement("div"); peek.className = "peek"; peek.textContent = el.value;
@@ -402,7 +417,7 @@ app.addEventListener("mouseover", (e) => {
   const need = Math.ceil(r.top - a.top + peek.offsetHeight + 4);                // make room if it runs past the bottom of the card
   if (need > a.height) { try { OBR.popover.setHeight(POP, need + 2); } catch (err) {} }
 });
-app.addEventListener("mouseout", (e) => { if (e.target.matches && e.target.matches(".rows input")) hidePeek(); });
+app.addEventListener("mouseout", (e) => { if (e.target.matches && e.target.matches(".rows input, [data-peek]")) hidePeek(); });
 app.addEventListener("focusin", hidePeek);
 app.addEventListener("input", (e) => { if (e.target.id !== "mmq" || !mm) return; mm.q = e.target.value;
   const box = app.querySelector(".mm .hits"); if (box) { const tmp = document.createElement("div"); tmp.innerHTML = mmView(statsOf(tok)); box.replaceWith(tmp.querySelector(".hits")); fit(); } });
