@@ -129,13 +129,28 @@ function mmLines(e) {
   out.sp = sp.join("; ");
   return out;
 }
+// Average hit points from the Hit Dice line: 4.5 a die (d8s), rounded down, plus any extra points. Entries that give
+// hit points outright use those (the middle of a range). Ranges of Hit Dice, dragons' base figures and the like: none.
+function mmHP(hd) {
+  let s = String(hd || "").trim().toLowerCase().replace(/[−–]/g, "-"), m;
+  if ((m = s.match(/^\d+\s*\((\d+)\s*(hp|hit points)\)$/))) return +m[1];                       // 10 (40 hp)
+  if ((m = s.match(/^(\d+)(?:\s*-\s*(\d+))?\s*(hp|hit points)$/))) return Math.max(1, Math.floor((+m[1] + +(m[2] || m[1])) / 2));   // 2-5 hp
+  if ((m = s.match(/^(\d+)d(\d+)\s*\+\s*(\d+)\s*hp$/))) return Math.floor(+m[1] * (+m[2] + 1) / 2) + +m[3];   // 1d8+76 hp
+  if ((m = s.match(/^(\d+)\s*\(10-sided dice\)$/))) return Math.floor(+m[1] * 5.5);
+  if ((m = s.match(/^1\/2(?:\s*\+\s*(\d+))?(?:\s*\(1-4 hit points\))?$/))) return 2 + +(m[1] || 0);         // ½ HD: 1d4
+  if ((m = s.match(/^(\d+)(?:\s*([+-])\s*(\d+))?$/))) {
+    const n = +m[1], x = +(m[3] || 0);
+    if (m[2] === "-" && !(n === 1 && x === 1)) return null;                                      // "3-8" is a range; only "1-1" means minus one
+    return Math.max(1, Math.floor(n * 4.5) + (m[2] === "-" ? -x : x)); }
+  return null;
+}
 function mmView(st) {
   if (!mm) return "";
   if (!MM) return `<div class="mm"><div class="msg">Loading the Monstrous Manual…</div></div>`;
   if (mm.pick) { const e = MM.find((x) => x.n === mm.pick); if (e) {
     const row = (k, v) => nil(v) && k !== "Special" ? "" : `<dt>${k}</dt><dd>${esc(v)}</dd>`;
     return `<div class="mm"><div class="hd">${esc(e.n)} <small>MM p. ${e.pg}</small></div><dl>
-      ${row("AC", e.AC)}${row("Hit Dice", e.hd)}${row("THAC0", e.th)}${row("Attacks", e.at)}${row("Damage", e.dm)}${row("Move", e.mv)}
+      ${row("AC", e.AC)}${row("Hit Dice", e.hd + (mmHP(e.hd) ? " · average " + mmHP(e.hd) + " hp" : ""))}${row("THAC0", e.th)}${row("Attacks", e.at)}${row("Damage", e.dm)}${row("Move", e.mv)}
       ${row("Sp. attacks", e.sa)}${row("Sp. defences", e.sd)}${row("Magic res.", e.mr)}${row("Morale", e.ml)}${row("Intelligence", e.in)}${row("Size", e.sz)}${row("XP", e.xp)}</dl>
       <div class="acts"><button id="mmfill" title="Copy into the empty lines only; anything you typed stays">Fill empty lines</button><button id="mmall" title="Copy every line, replacing what's there (hit points and the note are never touched)">Replace all lines</button>
       <button class="q" id="mmback">Search</button>${st.mm === e.n ? `<button class="q" id="mmun" title="Forget the link (the lines stay)">Unlink</button>` : ""}<button class="q" id="mmclose">Close</button></div>
@@ -154,6 +169,11 @@ async function mmApply(all) {
     if (!L[k] || (!all && cur) || cur === L[k]) continue;
     await save(k, L[k]); n++; [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); }
   await save("mm", e.n); [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok);
+  // every token of this kind with no hit points yet gets the average; hit points you typed stay
+  const hp = mmHP(e.hd), key = kindKey(tok);
+  if (hp) { const blank = await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && kindKey(i) === key && !(+i.metadata[MAX] > 0));
+    if (blank.length) await OBR.scene.items.updateItems(blank.map((i) => i.id), (ds) => { for (const d of ds) d.metadata[MAX] = hp; });
+    [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); }
   mm = null; draw();
 }
 function draw() {
