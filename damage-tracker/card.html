@@ -32,6 +32,8 @@ main{position:relative}
 .pcn{font-weight:700;font-size:17px;flex:1;padding:2px 0}.pcsub{color:var(--muted);font-size:12.5px;margin:-6px 0 8px}
 .ro{display:block;font-size:20px;font-weight:700;text-align:center;min-width:52px;padding:2px 4px}.ro.sm{display:inline;font-size:15px;min-width:0;padding:0 2px}
 .rv{padding:3px 0}
+.wpn{display:flex;flex-wrap:wrap;gap:4px;padding:2px 0}.wpn button{border:1px solid var(--line);border-radius:12px;background:transparent;color:#fff;font:13px inherit;font-family:inherit;padding:2px 9px;cursor:pointer}
+.wpn button:hover{background:rgba(255,255,255,.1)}.wpn button[aria-pressed=true]{background:#8cc8ff;border-color:#8cc8ff;color:#10203a;font-weight:700}
 .fxadd{border-style:dashed!important;border-color:rgba(185,140,255,.6)!important;color:#d9c4ff!important}
 .fxbox{border:1px solid rgba(185,140,255,.45);border-radius:7px;padding:6px 7px;margin-top:6px}
 .fxbox .picks{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
@@ -285,7 +287,7 @@ function drawPC(t, c) {
       <div><span class="k">THAC0</span><span class="ro">${esc(c.thac0 || "–")}</span></div>
     </div>
     ${max && hp !== null ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
-    <div class="rows">${ws.length ? `<label>Weapon</label><span class="rv">${act ? esc(act.n + bon(act)) : `<span style="color:var(--muted)">none picked</span>`}</span>` : ""}
+    <div class="rows">${ws.length ? `<label>Weapon</label><span class="wpn">${ws.map((w) => `<button data-wact="${w.i}" aria-pressed="${!!act && act.i === w.i}" title="${act && act.i === w.i ? "In use" : "Switch to this (the THAC0 Helper uses it)"}">${esc(w.n + bon(w))}</button>`).join("")}</span>` : ""}
       ${c.move ? `<label>Move</label><span class="rv">${esc(c.move)}</span>` : ""}</div>
     ${sv.some(Boolean) ? `<div class="sv">Saves <span class="nums" title="${PC_SAVES.map(([, n], i) => n + " " + (sv[i] || "–")).join(" · ")}">${sv.map((x) => x || "–").join(" · ")}</span></div>` : ""}
     ${fxHTML(t)}`;
@@ -416,6 +418,8 @@ app.addEventListener("keydown", (e) => {
 app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }
   if (b.id === "x") return close();
   if (b.id === "sheet") { const c = pcOf(tok); if (c) openSheet(c); return; }
+  if (b.dataset.wact) { const c = pcOf(tok), i = +b.dataset.wact; if (!c || c.wact === i) return; c.wact = i; draw();   // saved on the sheet, as Party Sheets does
+    try { if (sheetApi) await sheetApi(c.id, { wact: i }); } catch (err) {} return; }
   if (b.dataset.pchp) { const c = pcOf(tok); if (c) pcBump(c, +b.dataset.pchp); return; }
   if (b.id === "fxopen") { fxAdd = { pick: "" }; draw(); const n = document.getElementById("fxn"); if (n) n.focus(); return; }
   if (b.id === "fxcancel") { fxAdd = null; draw(); return; }
