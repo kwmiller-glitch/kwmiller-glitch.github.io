@@ -326,7 +326,7 @@ function draw() {
   const t = tok, m = t.metadata, max = +m[MAX] || 0, dmg = +m[DMG] || 0, hp = max - dmg, st = statsOf(t), sv = saves(st.sv);
   const cls = !max ? "" : hp <= 0 ? "down" : hp * 2 <= max ? "half" : "ok";
   const fx = Array.isArray(m[FX]) ? m[FX] : [];
-  app.innerHTML = `<div class="top"><input class="nm" data-k="name" value="${esc((t.text && t.text.plainText) || t.name || "")}" placeholder="Name" title="Click to rename this token" autocomplete="off"><button class="mmb${st.mm ? " on" : ""}" id="mmb" title="${st.mm ? "Monstrous Manual: " + esc(st.mm) : "Look this monster up in the Monstrous Manual"}">MM</button><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
+  app.innerHTML = `<div class="top"><input class="nm" data-k="name" value="${esc((t.text && t.text.plainText) || t.name || "")}" placeholder="Name" title="Click to rename (the name stays off the map)" autocomplete="off"><button class="mmb${st.mm ? " on" : ""}" id="mmb" title="${st.mm ? "Monstrous Manual: " + esc(st.mm) : "Look this monster up in the Monstrous Manual"}">MM</button><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
     ${mmView(st)}
     <div class="big">
       <div><span class="k">AC</span><input data-k="ac" value="${esc(Number.isInteger(m[AC]) ? m[AC] : "")}" autocomplete="off"></div>
@@ -364,10 +364,11 @@ async function load(newId) {
 }
 async function save(k, raw) {
   if (!tok) return; const v = String(raw).trim(), key = kindKey(tok);
-  if (k === "name") {                                            // renames the token (its label on the map and in the list)
+  if (k === "name") {                                            // renames the token (its name in the list; no label on the map)
     if (!v) { draw(); return; }
     await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) { d.name = v;
-      if (d.text) { d.text.plainText = v; if (Array.isArray(d.text.richText)) d.text.richText = [{ type: "paragraph", children: [{ text: v }] }]; } } });
+      // the name only, not a label: whatever was showing under the token is cleared, so nothing new appears on the map
+      if (d.text && d.text.plainText) { d.text.plainText = ""; if (Array.isArray(d.text.richText)) d.text.richText = [{ type: "paragraph", children: [{ text: "" }] }]; } } });
     const [t] = await OBR.scene.items.getItems([tok.id]); tok = t || tok; draw(); return; }
   if (k === "max" || k === "note") {                               // this token only
     await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) {
