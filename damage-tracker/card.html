@@ -29,6 +29,17 @@ input::placeholder,textarea::placeholder{color:rgba(255,255,255,.28)}
 textarea{width:100%;margin-top:8px;resize:none;height:44px;font-size:13px}
 .empty{color:var(--muted);padding:10px 0}
 main{position:relative}
+.pcn{font-weight:700;font-size:17px;flex:1;padding:2px 0}.pcsub{color:var(--muted);font-size:12.5px;margin:-6px 0 8px}
+.ro{display:block;font-size:20px;font-weight:700;text-align:center;min-width:52px;padding:2px 4px}.ro.sm{display:inline;font-size:15px;min-width:0;padding:0 2px}
+.rv{padding:3px 0}
+.fxadd{border-style:dashed!important;border-color:rgba(185,140,255,.6)!important;color:#d9c4ff!important}
+.fxbox{border:1px solid rgba(185,140,255,.45);border-radius:7px;padding:6px 7px;margin-top:6px}
+.fxbox .picks{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.fxbox .picks button{border:1px solid rgba(255,255,255,.25);border-radius:12px;background:transparent;color:#fff;font:12.5px inherit;font-family:inherit;padding:2px 9px;cursor:pointer}
+.fxbox .picks button[aria-pressed=true]{background:#b98cff;border-color:#b98cff;color:#1b1030;font-weight:700}
+.fxrow{display:flex;gap:5px;align-items:center}#fxn{flex:1}#fxr{width:44px;text-align:center}
+.fxrow button{border:1px solid rgba(185,140,255,.6);background:rgba(185,140,255,.18);color:#fff;border-radius:5px;font:inherit;font-family:inherit;padding:3px 8px;cursor:pointer}
+.fxrow button.q{background:none;border-color:var(--line);color:var(--muted)}
 .peek{position:absolute;box-sizing:border-box;z-index:5;pointer-events:none;background:#2b3046;border:1px solid #8cc8ff;border-radius:5px;padding:3px 6px;font-size:14px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;box-shadow:0 4px 12px rgba(0,0,0,.45)}
 .mmb{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--muted);border-radius:5px;font:700 11px inherit;font-family:inherit;padding:2px 6px;cursor:pointer;letter-spacing:.04em}
 .mmb:hover{color:#fff}.mmb.on{color:#8cc8ff;border-color:rgba(140,200,255,.55)}
@@ -41,6 +52,7 @@ main{position:relative}
 .mm .mmopt{margin-top:6px}.mm select{font:inherit;color:#fff;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:2px 4px}.mm select option{background:#1f2333}
 .mm .acts button.q{background:none;border-color:var(--line);color:var(--muted)}.mm .msg{color:var(--muted);margin-top:4px}
 </style></head><body><main id="app"></main>
+<script src="/tracker-config.js"></script>
 <script type="module">
 import OBR from "./obr-sdk.js?v=28";
 import { ID, DMG, MAX, AC, TH, FX, STATS, NOTE, kindName, kindKey } from "./shared.js?v=28";
@@ -227,9 +239,90 @@ async function mmApply(all) {
     [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); }
   mm = null; draw();
 }
+// ---------- PCs: a short version of their Party Sheets card, live from the tracker's database ----------
+// A token is a PC when its name matches a character on the party sheets (same name, or a shared word of 3+ letters),
+// the same matching the hit points under PC tokens use. Hit points changed here are saved on the sheet.
+let CH = [], sheetApi = null;
+const norm = (x) => String(x || "").trim().toLowerCase();
+const sameName = (a, b) => { a = norm(a); b = norm(b); if (!a || !b) return false; if (a === b) return true; const wb = b.split(/\s+/); return a.split(/\s+/).some((w) => w.length > 2 && wb.includes(w)); };
+const numOf = (v) => { const n = parseInt(String(v ?? "").replace(/[^\d-]/g, ""), 10); return isNaN(n) ? null : n; };
+const sheetsReady = new Promise((done) => {
+  let party = null; try { party = JSON.parse(localStorage.getItem("ps-party") || "null"); } catch (e) {}
+  const cfg = window.TRACKER_CONFIG; if (!party || !cfg) { done(); return; }
+  setTimeout(done, 4000);                                         // don't hold the card up if the database is slow
+  (async () => { try {
+    const B = "https://www.gstatic.com/firebasejs/10.12.2/";
+    const [{ initializeApp }, F] = await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-firestore.js")]);
+    const db = F.getFirestore(initializeApp(cfg.firebase, "damage-card"));
+    sheetApi = (cid, p) => F.updateDoc(F.doc(db, "parties", party, "characters", cid), p);
+    F.onSnapshot(F.collection(db, "parties", party, "characters"), (s) => { CH = s.docs.map((d) => ({ id: d.id, ...d.data() })); done(); if (tok) refresh(); }, () => done());
+  } catch (e) { done(); } })();
+});
+function pcOf(t) {
+  if (!t) return null; const name = (t.text && t.text.plainText) || t.name || "", all = CH.filter((c) => !c.binned && c.name);
+  return all.find((c) => norm(c.name) === norm(name)) || all.find((c) => sameName(name, c.name)) || null;
+}
+let pcPend = null, pcT = null;                                   // hit points move at once; saved a moment after the clicking stops
+function pcBump(c, d) {
+  const base = pcPend && pcPend.id === c.id ? pcPend.v : (numOf(c.hp) ?? numOf(c.hpmax) ?? 0);
+  pcPend = { id: c.id, v: base + d }; draw();
+  clearTimeout(pcT); pcT = setTimeout(async () => { const p = pcPend; try { if (sheetApi) await sheetApi(p.id, { hp: String(p.v) }); } catch (e) {} setTimeout(() => { if (pcPend === p) { pcPend = null; refresh(); } }, 800); }, 450);
+}
+const PC_SAVES = [["sv1", "Para/poison/death"], ["sv2", "Rod/staff/wand"], ["sv3", "Petrify/polymorph"], ["sv4", "Breath"], ["sv5", "Spell"]];
+function drawPC(t, c) {
+  const hp = pcPend && pcPend.id === c.id ? pcPend.v : (numOf(c.hp) ?? numOf(c.hpmax)), max = numOf(c.hpmax);
+  const cls = hp === null || !max ? "" : hp <= 0 ? "down" : hp * 2 <= max ? "half" : "ok";
+  const sub = [c.race, [c.cls, c.level].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+  const ws = [1, 2, 3].map((i) => ({ i, n: String(c["w" + i + "n"] || "").trim(), b: String(c["w" + i + "b"] || "").trim() })).filter((w) => w.n);
+  const act = ws.find((w) => w.i === c.wact) || null, bon = (w) => { const v = parseInt(w.b.replace(/[^\d-]/g, ""), 10) || 0; return v ? " " + (v > 0 ? "+" : "−") + Math.abs(v) : ""; };
+  const sv = PC_SAVES.map(([k]) => String(c[k] ?? "").trim());
+  app.innerHTML = `<div class="top"><span class="pcn">${esc(c.name)}</span><button class="mmb" id="sheet" title="Open ${esc(c.name)}'s full Party Sheets card">Sheet</button><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
+    ${sub ? `<div class="pcsub">${esc(sub)}</div>` : ""}
+    <div class="big">
+      <div><span class="k">AC</span><span class="ro">${esc(c.ac || "–")}</span></div>
+      <div><span class="k">HP</span><div class="hp"><span class="cur ${cls}">${hp ?? "–"}</span><span class="sl">/</span><span class="ro sm">${esc(c.hpmax || "–")}</span>
+        <button data-pchp="-1" title="1 damage">−</button><button data-pchp="1" title="Heal 1">+</button></div></div>
+      <div><span class="k">THAC0</span><span class="ro">${esc(c.thac0 || "–")}</span></div>
+    </div>
+    ${max && hp !== null ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
+    <div class="rows">${ws.length ? `<label>Weapon</label><span class="rv">${act ? esc(act.n + bon(act)) : `<span style="color:var(--muted)">none picked</span>`}</span>` : ""}
+      ${c.move ? `<label>Move</label><span class="rv">${esc(c.move)}</span>` : ""}</div>
+    ${sv.some(Boolean) ? `<div class="sv">Saves <span class="nums" title="${PC_SAVES.map(([, n], i) => n + " " + (sv[i] || "–")).join(" · ")}">${sv.map((x) => x || "–").join(" · ")}</span></div>` : ""}
+    ${fxHTML(t)}`;
+  fit();
+}
+async function openSheet(c) {
+  try { localStorage.setItem("ps-sel", JSON.stringify(c.id)); } catch (e) {}
+  let vw = 1400, vh = 900; try { vw = await OBR.viewport.getWidth(); vh = await OBR.viewport.getHeight(); } catch (e) {}
+  const height = Math.max(420, vh - 110);
+  try { await OBR.popover.close("party-sheets/panel"); } catch (e) {}
+  await OBR.popover.open({ id: "party-sheets/panel", url: `/party-sheets/panel.html?v=11&mh=${height}`, width: 420, height,
+    anchorReference: "POSITION", anchorPosition: { left: vw - 76, top: 66 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" }, transformOrigin: { horizontal: "RIGHT", vertical: "TOP" } });
+  close();
+}
+
+// ---------- statuses, on any token's card: the same effects as the damage tool's Effects mode ----------
+// Shown on the map under the token for everyone; rounds count down with the round pill; blank rounds = until removed.
+const PICKS = ["Held", "Asleep", "Webbed", "Entangled", "Charmed", "Slowed", "Blinded", "Prone"];
+let fxAdd = null;                                                  // { pick } while the add-a-status row is open
+function fxHTML(t) {
+  const fx = Array.isArray(t.metadata[FX]) ? t.metadata[FX] : [];
+  return `<div class="fx">${fx.map((f, i) => `<button data-end="${i}" title="End this status">${esc(f.n)}${f.left ? " " + f.left : ""} ✕</button>`).join("")}${fxAdd ? "" : `<button class="fxadd" id="fxopen" title="Add a status (shown under the token for everyone)">+ Status</button>`}</div>
+    ${fxAdd ? `<div class="fxbox"><div class="picks">${PICKS.map((p) => `<button data-pick="${p}" aria-pressed="${fxAdd.pick === p}">${p}</button>`).join("")}</div>
+      <div class="fxrow"><input id="fxn" value="${esc(PICKS.includes(fxAdd.pick) ? "" : fxAdd.pick)}" placeholder="or type one" autocomplete="off"><input id="fxr" placeholder="rds" inputmode="numeric" autocomplete="off" title="Rounds (blank: until you remove it)"><button id="fxgo">Add</button><button class="q" id="fxcancel">Cancel</button></div></div>` : ""}`;
+}
+async function fxSubmit() {
+  if (!tok || !fxAdd) return;
+  const n = ((document.getElementById("fxn") || {}).value || "").trim() || fxAdd.pick; if (!n) return;
+  const left = parseInt((document.getElementById("fxr") || {}).value, 10), f = { n: n.slice(0, 24), left: left > 0 ? left : null };
+  await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) {
+    const l = (Array.isArray(d.metadata[FX]) ? d.metadata[FX] : []).filter((x) => x.n.toLowerCase() !== f.n.toLowerCase()); l.push(f); d.metadata[FX] = l; } });
+  fxAdd = null; [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); draw();
+}
 function draw() {
   peek = null;
   if (!tok) { close(); return; }   // its monster is gone (deleted, or another scene): no empty card
+  const pc = pcOf(tok); if (pc) { drawPC(tok, pc); return; }
   const t = tok, m = t.metadata, max = +m[MAX] || 0, dmg = +m[DMG] || 0, hp = max - dmg, st = statsOf(t), sv = saves(st.sv);
   const cls = !max ? "" : hp <= 0 ? "down" : hp * 2 <= max ? "half" : "ok";
   const fx = Array.isArray(m[FX]) ? m[FX] : [];
@@ -246,13 +339,13 @@ function draw() {
     ${spellChips(t, st)}
     <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
       <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
-    ${fx.length ? `<div class="fx">${fx.map((f, i) => `<button data-end="${i}" title="End this effect">${esc(f.n)}${f.left ? " " + f.left : ""} ✕</button>`).join("")}</div>` : ""}
+    ${fxHTML(t)}
     <textarea data-k="note" placeholder="Note">${esc(m[NOTE] || "")}</textarea>`;
   fit();
 }
 // Refresh what changed without disturbing a box being typed in.
 function refresh() {
-  const a = document.activeElement; if (a && a.id === "mmq") return;   // don't disturb the Monstrous Manual search being typed
+  const a = document.activeElement; if (a && (a.id === "mmq" || a.id === "fxn" || a.id === "fxr")) return;   // don't disturb the Monstrous Manual search being typed
   if (a && a.dataset && a.dataset.k && app.contains(a)) { const saved = { k: a.dataset.k, v: a.value, s: a.selectionStart }; draw();
     const b = app.querySelector(`[data-k="${saved.k}"]`); if (b) { b.value = saved.v; b.focus(); try { b.setSelectionRange(saved.s, saved.s); } catch (e) {} } }
   else draw();
@@ -260,9 +353,10 @@ function refresh() {
 const fit = () => { requestAnimationFrame(() => { try { OBR.popover.setHeight(POP, Math.ceil(app.getBoundingClientRect().height) + 2); } catch (e) {} }); };
 
 async function load(newId) {
-  id = newId; mm = null; const [t] = id ? await OBR.scene.items.getItems([id]) : []; tok = t || null;
-  // A token new to the map takes its kind's lines from what this computer remembers.
-  if (tok && !tok.metadata[STATS]) { const L = lib()[kindKey(tok)];
+  id = newId; mm = null; fxAdd = null; pcPend = null; await sheetsReady;
+  const [t] = id ? await OBR.scene.items.getItems([id]) : []; tok = t || null;
+  // A token new to the map takes its kind's lines from what this computer remembers (monsters only, not PCs).
+  if (tok && !tok.metadata[STATS] && !pcOf(tok)) { const L = lib()[kindKey(tok)];
     if (L) { await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) { d.metadata[STATS] = L.stats || {};
       if (!Number.isInteger(d.metadata[AC]) && Number.isInteger(L.ac)) d.metadata[AC] = L.ac; if (!(d.metadata[TH] > 0) && L.th > 0) d.metadata[TH] = L.th; } });
       [tok] = await OBR.scene.items.getItems([id]); } }
@@ -313,11 +407,20 @@ app.addEventListener("change", (e) => { const el = e.target;
   if (el.id === "mmopt" && mm) { mm.opt = el.value; draw(); return; }
   if (el.dataset.k) save(el.dataset.k, el.value); });
 app.addEventListener("keydown", (e) => {
+  if (e.target.id === "fxn" || e.target.id === "fxr") { if (e.key === "Enter") { e.preventDefault(); fxSubmit(); }
+    if (e.key === "Escape") { e.stopPropagation(); fxAdd = null; draw(); } return; }
   if (e.target.id === "mmq") { if (e.key === "Enter") { e.preventDefault(); const f = app.querySelector(".mm .hits button"); if (f) f.click(); }
     if (e.key === "Escape") { e.stopPropagation(); mm = null; draw(); } return; }
   if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); } });
 app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }
   if (b.id === "x") return close();
+  if (b.id === "sheet") { const c = pcOf(tok); if (c) openSheet(c); return; }
+  if (b.dataset.pchp) { const c = pcOf(tok); if (c) pcBump(c, +b.dataset.pchp); return; }
+  if (b.id === "fxopen") { fxAdd = { pick: "" }; draw(); const n = document.getElementById("fxn"); if (n) n.focus(); return; }
+  if (b.id === "fxcancel") { fxAdd = null; draw(); return; }
+  if (b.dataset.pick) { fxAdd.pick = b.dataset.pick; const n = document.getElementById("fxn"), r = document.getElementById("fxr"); const keepR = r ? r.value : "";
+    draw(); const r2 = document.getElementById("fxr"); if (r2) { r2.value = keepR; r2.focus(); } return; }
+  if (b.id === "fxgo") { await fxSubmit(); return; }
   if (b.id === "mmb") { if (mm) { mm = null; draw(); return; } const st = statsOf(tok);
     mm = { q: st.mm || kindName(tok), pick: st.mm || null, opt: st.mmc || "" }; draw();
     try { await mmData(); } catch (err) { mm = null; draw(); return; }
@@ -350,7 +453,7 @@ function lookUp(spell) {
   }, 400);
 }
 function close() { chan.postMessage({ closed: true }); OBR.popover.close(POP); }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(e.target && e.target.id === "mmq") && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) close(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(e.target && /^(mmq|fxn|fxr)$/.test(e.target.id)) && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) close(); });
 chan.onmessage = (e) => { if (e.data && e.data.show && e.data.show !== id) load(e.data.show); };
 OBR.onReady(() => {
   load(id);
