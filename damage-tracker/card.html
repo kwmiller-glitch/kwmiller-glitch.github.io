@@ -36,6 +36,7 @@ textarea{width:100%;margin-top:8px;resize:none;height:44px;font-size:13px}
 .mm .hd{font-weight:700;font-size:13.5px;margin-bottom:4px;display:flex;gap:6px;align-items:baseline}.mm .hd small{font-weight:400;color:var(--muted)}
 .mm dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 8px;margin:0}.mm dt{color:var(--muted)}.mm dd{margin:0}
 .mm .acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}.mm .acts button{border:1px solid rgba(140,200,255,.5);background:rgba(140,200,255,.14);color:#fff;border-radius:5px;font:inherit;font-family:inherit;padding:3px 8px;cursor:pointer}
+.mm .mmopt{margin-top:6px}.mm select{font:inherit;color:#fff;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:2px 4px}.mm select option{background:#1f2333}
 .mm .acts button.q{background:none;border-color:var(--line);color:var(--muted)}.mm .msg{color:var(--muted);margin-top:4px}
 </style></head><body><main id="app"></main>
 <script type="module">
@@ -93,11 +94,13 @@ function spellChips(t, st) {
 }
 // The Monstrous Manual entries the encounter generator already carries. Fetched only when the MM button is first used.
 // Nothing is copied unless you press one of the buttons, and then only into this kind's lines (never hit points or the note).
-let MM = null, mm = null;   // mm: { q, pick } while the lookup box is open
+let MM = null, DRG = null, mm = null;   // mm: { q, pick } while the lookup box is open
 async function mmData() {
   if (MM) return MM;
   const h = await (await fetch("/generator/index.html?v=mm1")).text(), i = h.indexOf("const MONSTERS=");
-  const j = h.indexOf("\n", i); MM = JSON.parse(h.slice(i + 15, j).replace(/;\s*$/, "")); return MM;
+  const j = h.indexOf("\n", i); MM = JSON.parse(h.slice(i + 15, j).replace(/;\s*$/, ""));
+  const k = h.indexOf("const DRAGONS="); if (k > 0) try { DRG = JSON.parse(h.slice(k + 14, h.indexOf("\n", k)).replace(/;\s*$/, "")); } catch (err) {}
+  return MM;
 }
 const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(" ").filter(Boolean).map((w) => w.length > 3 ? w.replace(/(es|s)$/, "") : w);
 function mmFind(q) {
@@ -115,7 +118,7 @@ function mmFind(q) {
 const nil = (s) => !s || /^(nil|none|n\/a)$/i.test(String(s).trim());
 // What one entry puts on the card. Saves: a warrior at a level equal to the Hit Dice, one more for each 4 extra hit points
 // or part of 4 (DMG p. 65); a mindless monster saves at half that, except against poison and death magic.
-function mmLines(e) {
+function mmLines(e, c) {
   const out = {}, num = (s) => { const m = String(s).replace(/[−–]/g, "-").match(/^\s*(-?\d+)/); return m ? m[1] : ""; };
   out.ac = num(e.AC);
   out.th = /^\s*\d+\s*(\(\d+\))?\s*$/.test(e.th) ? num(e.th) : "";        // a single THAC0 only, not a range by Hit Dice
@@ -126,6 +129,14 @@ function mmLines(e) {
   out.sv = "";
   if (h) { const lv = +h[1] + (h[2] ? Math.ceil(+h[2] / 4) : 0);
     if (/^non/i.test(e.in || "")) { out.sv = "F" + Math.ceil(lv / 2); sp.push("Poison/death saves as F" + lv); } else out.sv = "F" + lv; }
+  if (c) {                                                     // a chosen size or age decides THAC0 and saves
+    out.th = String(c.th);
+    if (/^non/i.test(e.in || "")) { out.sv = "F" + Math.ceil(c.lv / 2); sp.push("Poison/death saves as F" + c.lv); } else out.sv = "F" + c.lv;
+    if (c.ac !== undefined && c.ac !== null) out.ac = String(c.ac);
+    if (c.breath) { sp.unshift("Breath " + c.breath); out.dm = (out.dm ? out.dm + " " : "") + "(+" + c.plus + " each)"; }
+    if (c.mr) { const i = sp.findIndex((x) => x.startsWith("MR: ")); if (i >= 0) sp.splice(i, 1); sp.push("MR: " + c.mr); }
+    if (c.spells) sp.push(c.spells);
+    sp.unshift(c.label); }
   out.sp = sp.join("; ");
   return out;
 }
@@ -144,6 +155,45 @@ function mmHP(hd) {
     return Math.max(1, Math.floor(n * 4.5) + (m[2] === "-" ? -x : x)); }
   return null;
 }
+// Monsters whose Hit Dice vary ("3-8", "6+6 or 9+9", "4+4 to 6+6") get a menu; dragons get an age menu instead.
+// The choice decides hit points (average), THAC0 (the entry's own if it gives one number, otherwise DMG Table 39)
+// and saves (a warrior of that many Hit Dice, one more for each 4 extra points or part of 4).
+const AGES = ["Hatchling", "Very young", "Young", "Juvenile", "Young adult", "Adult", "Mature adult", "Old", "Very old", "Venerable", "Wyrm", "Great wyrm"];
+const creatureThac0 = (hd) => hd >= 15 ? 5 : hd >= 13 ? 7 : hd >= 11 ? 9 : hd >= 9 ? 11 : hd >= 7 ? 13 : hd >= 5 ? 15 : hd >= 3 ? 17 : hd >= 1 ? 19 : 20;
+const hdOpt = (n, p, label) => ({ n, p: p || 0, v: n + (p ? "+" + p : ""), label: (n + (p ? "+" + p : "")) + (label ? " (" + label + ")" : "") });
+function mmOptions(e) {
+  if (DRG && DRG.d[e.n] && /^\d+/.test(e.hd)) return { age: true };
+  const s = String(e.hd || "").trim().toLowerCase().replace(/[−–]/g, "-"); let m;
+  if ((m = s.match(/^(\d+)(?:\+(\d+))?\s*(?:-|to)\s*(\d+)(?:\+(\d+))?$/))) {
+    const a = +m[1], pa = m[2] ? +m[2] : 0, b = +m[3], pb = m[4] ? +m[4] : 0, out = [];
+    if (a === b && m[2] && m[4] && pb > pa) { for (let p = pa; p <= pb; p++) out.push(hdOpt(a, p)); }         // 9+2 to 9+12
+    else if (b > a) { const same = m[2] && m[4] && pa === a && pb === b;                                    // 4+4 to 6+6
+      for (let n = a; n <= b; n++) out.push(hdOpt(n, same ? n : 0)); }
+    return out.length > 1 ? { list: out } : null; }
+  if (/ or |,/.test(s)) { const out = [];
+    for (const part of s.split(/\s*,\s*(?:or\s+)?|\s+or\s+/)) { const q = part.match(/^(\d+)(?:\+(\d+))?(?:\s*\(([a-z ]+)\))?$/); if (!q) return null; out.push(hdOpt(+q[1], +(q[2] || 0), q[3])); }
+    return out.length > 1 ? { list: out } : null; }
+  return null;
+}
+// The figures that follow from the chosen size or age.
+function mmChosen(e, c) {
+  if (!c) return null; const o = mmOptions(e); if (!o) return null;
+  const single = /^\s*\d+\s*(\(\d+\))?\s*$/.test(e.th) ? parseInt(e.th, 10) : null;
+  if (o.age) { const D = DRG.d[e.n], i = +c - 1; if (!(i >= 0 && i < 12)) return null; const hd = parseInt(e.hd, 10) + DRG.gen.hdmod[i];
+    return { label: AGES[i], hd, hp: Math.floor(hd * 4.5), th: creatureThac0(hd), lv: hd, ac: D.ac ? D.ac[i] : null,
+      breath: D.dmg ? D.dmg[i] + (D.dmgkind ? " " + D.dmgkind : "") : null, plus: i + 1, mr: D.mr && D.mr[i] !== "none" ? D.mr[i] : null,
+      spells: D.spells && D.spells[i] !== "none" ? (D.spelllab || "Spells") + " " + D.spells[i] : null }; }
+  const h = o.list.find((x) => x.v === c); if (!h) return null;
+  return { label: h.label + " HD", hd: h.n, hp: Math.max(1, Math.floor(h.n * 4.5) + h.p), th: single || creatureThac0(h.n + (h.p ? 1 : 0)), thTable: !single,
+    lv: h.n + Math.ceil(h.p / 4) };
+}
+function mmPicker(e) {
+  const o = mmOptions(e); if (!o) return "";
+  const opts = o.age ? AGES.map((a, i) => [String(i + 1), (i + 1) + " " + a]) : o.list.map((x) => [x.v, x.label + " HD"]);
+  const c = mmChosen(e, mm.opt);
+  return `<div class="mmopt"><label>${o.age ? "Age" : "Hit Dice"} <select id="mmopt"><option value="">Choose…</option>${opts.map(([v, l]) => `<option value="${esc(v)}"${mm.opt === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+    ${c ? `<div class="msg">${c.hd} HD · ${c.hp} hp (average) · THAC0 ${c.th}${c.thTable ? " (DMG table)" : ""}${c.ac !== undefined && c.ac !== null ? " · AC " + c.ac : ""}${c.breath ? " · breath " + esc(c.breath) : ""}${c.mr ? " · MR " + esc(c.mr) : ""}</div>` : `<div class="msg">Choose one to fill in hit points, THAC0 and saves.</div>`}</div>`;
+}
 function mmView(st) {
   if (!mm) return "";
   if (!MM) return `<div class="mm"><div class="msg">Loading the Monstrous Manual…</div></div>`;
@@ -151,7 +201,7 @@ function mmView(st) {
     const row = (k, v) => nil(v) && k !== "Special" ? "" : `<dt>${k}</dt><dd>${esc(v)}</dd>`;
     return `<div class="mm"><div class="hd">${esc(e.n)} <small>MM p. ${e.pg}</small></div><dl>
       ${row("AC", e.AC)}${row("Hit Dice", e.hd + (mmHP(e.hd) ? " · average " + mmHP(e.hd) + " hp" : ""))}${row("THAC0", e.th)}${row("Attacks", e.at)}${row("Damage", e.dm)}${row("Move", e.mv)}
-      ${row("Sp. attacks", e.sa)}${row("Sp. defences", e.sd)}${row("Magic res.", e.mr)}${row("Morale", e.ml)}${row("Intelligence", e.in)}${row("Size", e.sz)}${row("XP", e.xp)}</dl>
+      ${row("Sp. attacks", e.sa)}${row("Sp. defences", e.sd)}${row("Magic res.", e.mr)}${row("Morale", e.ml)}${row("Intelligence", e.in)}${row("Size", e.sz)}${row("XP", e.xp)}</dl>${mmPicker(e)}
       <div class="acts"><button id="mmfill" title="Copy into the empty lines only; anything you typed stays">Fill empty lines</button><button id="mmall" title="Copy every line, replacing what's there (hit points and the note are never touched)">Replace all lines</button>
       <button class="q" id="mmback">Search</button>${st.mm === e.n ? `<button class="q" id="mmun" title="Forget the link (the lines stay)">Unlink</button>` : ""}<button class="q" id="mmclose">Close</button></div>
       ${mm.msg ? `<div class="msg">${esc(mm.msg)}</div>` : ""}</div>`; } }
@@ -162,15 +212,15 @@ function mmView(st) {
 }
 async function mmApply(all) {
   const e = MM.find((x) => x.n === mm.pick); if (!e || !tok) return;
-  const L = mmLines(e), st = statsOf(tok), m = tok.metadata, have = { ac: Number.isInteger(m[AC]) ? String(m[AC]) : "", th: m[TH] > 0 ? String(m[TH]) : "" };
+  const c = mmChosen(e, mm.opt), L = mmLines(e, c), st = statsOf(tok), m = tok.metadata, have = { ac: Number.isInteger(m[AC]) ? String(m[AC]) : "", th: m[TH] > 0 ? String(m[TH]) : "" };
   let n = 0;
   for (const k of ["ac", "th", "at", "dm", "mv", "ml", "sp", "sv"]) {
     const cur = k in have ? have[k] : (st[k] || "");
     if (!L[k] || (!all && cur) || cur === L[k]) continue;
     await save(k, L[k]); n++; [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); }
-  await save("mm", e.n); [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok);
+  await save("mm", e.n); await save("mmc", c ? mm.opt : ""); [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok);
   // every token of this kind with no hit points yet gets the average; hit points you typed stay
-  const hp = mmHP(e.hd), key = kindKey(tok);
+  const hp = c ? c.hp : mmHP(e.hd), key = kindKey(tok);
   if (hp) { const blank = await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && kindKey(i) === key && !(+i.metadata[MAX] > 0));
     if (blank.length) await OBR.scene.items.updateItems(blank.map((i) => i.id), (ds) => { for (const d of ds) d.metadata[MAX] = hp; });
     [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); }
@@ -245,6 +295,7 @@ async function save(k, raw) {
 app.addEventListener("input", (e) => { if (e.target.id !== "mmq" || !mm) return; mm.q = e.target.value;
   const box = app.querySelector(".mm .hits"); if (box) { const tmp = document.createElement("div"); tmp.innerHTML = mmView(statsOf(tok)); box.replaceWith(tmp.querySelector(".hits")); fit(); } });
 app.addEventListener("change", (e) => { const el = e.target;
+  if (el.id === "mmopt" && mm) { mm.opt = el.value; draw(); return; }
   if (el.dataset.k) save(el.dataset.k, el.value); });
 app.addEventListener("keydown", (e) => {
   if (e.target.id === "mmq") { if (e.key === "Enter") { e.preventDefault(); const f = app.querySelector(".mm .hits button"); if (f) f.click(); }
@@ -253,10 +304,10 @@ app.addEventListener("keydown", (e) => {
 app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }
   if (b.id === "x") return close();
   if (b.id === "mmb") { if (mm) { mm = null; draw(); return; } const st = statsOf(tok);
-    mm = { q: st.mm || kindName(tok), pick: st.mm || null }; draw();
+    mm = { q: st.mm || kindName(tok), pick: st.mm || null, opt: st.mmc || "" }; draw();
     try { await mmData(); } catch (err) { mm = null; draw(); return; }
     if (!mm.pick) { const h = mmFind(mm.q); if (h.length === 1) mm.pick = h[0].n; } draw(); const q = document.getElementById("mmq"); if (q) { q.focus(); q.select(); } return; }
-  if (b.dataset.mm) { mm.pick = b.dataset.mm; draw(); return; }
+  if (b.dataset.mm) { mm.pick = b.dataset.mm; mm.opt = ""; draw(); return; }
   if (b.id === "mmback") { mm.pick = null; draw(); const q = document.getElementById("mmq"); if (q) q.focus(); return; }
   if (b.id === "mmclose") { mm = null; draw(); return; }
   if (b.id === "mmfill" || b.id === "mmall") { await mmApply(b.id === "mmall"); return; }
