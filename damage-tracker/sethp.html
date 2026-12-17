@@ -1,9 +1,9 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Set hit points</title>
 <style>
 html,body{margin:0;background:#1f2333;color:#fff;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;overflow:hidden}
-form{display:flex;align-items:center;gap:8px;padding:10px 12px}
+form{display:inline-flex;align-items:center;gap:7px;padding:10px 12px;white-space:nowrap}
 label{font-weight:600;white-space:nowrap}
-input{width:50px;font:700 18px inherit;font-family:inherit;text-align:center;padding:4px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.3);color:#fff}
+input{width:46px;flex:none;font:700 18px inherit;font-family:inherit;text-align:center;padding:4px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.3);color:#fff}
 #lab{font-size:12px;color:#b8bfcc;white-space:nowrap}#lab:empty{display:none}
 button{border:1px solid rgba(255,255,255,.25);border-radius:6px;background:rgba(255,255,255,.1);color:#fff;font:600 13px inherit;font-family:inherit;padding:5px 10px;cursor:pointer}
 </style></head><body>
@@ -18,6 +18,9 @@ const n = document.getElementById("n"), a = document.getElementById("a"), th = d
 // In the order of a module's stat line (AC, hit points, THAC0), so it reads like the book in front of you.
 if (ids.length > 1) document.getElementById("lab").textContent = `Each of ${ids.length}:`;
 const close = () => OBR.popover.close(ID + "/sethp");
+// Size the box to fit everything in it, whatever the screen's zoom or font size.
+const fit = () => { const f = document.getElementById("f"); try { OBR.popover.setWidth(ID + "/sethp", Math.ceil(f.getBoundingClientRect().width) + 2); OBR.popover.setHeight(ID + "/sethp", Math.ceil(f.getBoundingClientRect().height) + 2); } catch (e) {} };
+OBR.onReady(() => { fit(); setTimeout(fit, 150); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 document.getElementById("f").addEventListener("submit", async (e) => {
   e.preventDefault();
