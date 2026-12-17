@@ -28,7 +28,16 @@ input::placeholder,textarea::placeholder{color:rgba(255,255,255,.28)}
 .fx{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.fx button{border:1px solid #b98cff;border-radius:12px;background:transparent;color:#e6d6ff;font:12.5px inherit;font-family:inherit;padding:2px 9px;cursor:pointer}
 textarea{width:100%;margin-top:8px;resize:none;height:44px;font-size:13px}
 .empty{color:var(--muted);padding:10px 0}
-</style></head><body><main id="app"><p class="empty">Select a monster.</p></main>
+.mmb{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--muted);border-radius:5px;font:700 11px inherit;font-family:inherit;padding:2px 6px;cursor:pointer;letter-spacing:.04em}
+.mmb:hover{color:#fff}.mmb.on{color:#8cc8ff;border-color:rgba(140,200,255,.55)}
+.mm{border:1px solid rgba(140,200,255,.35);border-radius:7px;padding:7px 8px;margin:0 0 9px;background:rgba(0,0,0,.18);font-size:12.5px}
+.mm input{width:100%}.mm .hits{display:flex;flex-direction:column;margin-top:4px}
+.mm .hits button{text-align:left;border:0;background:none;color:#fff;font:inherit;font-family:inherit;padding:3px 4px;border-radius:4px;cursor:pointer}.mm .hits button:hover{background:rgba(140,200,255,.18)}
+.mm .hd{font-weight:700;font-size:13.5px;margin-bottom:4px;display:flex;gap:6px;align-items:baseline}.mm .hd small{font-weight:400;color:var(--muted)}
+.mm dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 8px;margin:0}.mm dt{color:var(--muted)}.mm dd{margin:0}
+.mm .acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}.mm .acts button{border:1px solid rgba(140,200,255,.5);background:rgba(140,200,255,.14);color:#fff;border-radius:5px;font:inherit;font-family:inherit;padding:3px 8px;cursor:pointer}
+.mm .acts button.q{background:none;border-color:var(--line);color:var(--muted)}.mm .msg{color:var(--muted);margin-top:4px}
+</style></head><body><main id="app"></main>
 <script type="module">
 import OBR from "./obr-sdk.js?v=28";
 import { ID, DMG, MAX, AC, TH, FX, STATS, NOTE, kindName, kindKey } from "./shared.js?v=28";
@@ -82,12 +91,78 @@ function spellChips(t, st) {
     return `<span class="sp${u ? " used" : ""}${s.known ? "" : " unk"}"><button class="nm2" data-spell="${esc(s.n)}" title="${s.known ? "Read it in the Spell Book" : "Not found in the Spell Book: check the spelling"}">${esc(s.n)}</button><button class="tk" data-cast="${esc(s.key)}" data-i="${i}" title="${u ? "Not cast after all" : "Mark as cast"}">${u ? "↶" : "✓"}</button></span>`; }));
   return `<div class="spl">${chips.join("")}${any ? `<button class="spr" id="rest" title="All spells back (after rest and study)">↺ rested</button>` : ""}</div>`;
 }
+// The Monstrous Manual entries the encounter generator already carries. Fetched only when the MM button is first used.
+// Nothing is copied unless you press one of the buttons, and then only into this kind's lines (never hit points or the note).
+let MM = null, mm = null;   // mm: { q, pick } while the lookup box is open
+async function mmData() {
+  if (MM) return MM;
+  const h = await (await fetch("/generator/index.html?v=mm1")).text(), i = h.indexOf("const MONSTERS=");
+  const j = h.indexOf("\n", i); MM = JSON.parse(h.slice(i + 15, j).replace(/;\s*$/, "")); return MM;
+}
+const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(" ").filter(Boolean).map((w) => w.length > 3 ? w.replace(/(es|s)$/, "") : w);
+function mmFind(q) {
+  if (!MM) return [];
+  let W = words(q);
+  while (W.length) {                                    // "Orc Leader" finds nothing, so try "Orc"
+    const hits = MM.filter((e) => { const N = words(e.n); return W.every((w) => N.some((n) => n.startsWith(w))); });
+    if (hits.length) { const lq = W.join(" ");
+      // the name itself first, then its Common kind ("Zombie" → "Zombie, Common"), then names that start with it, then the rest
+      const rank = (e) => { const n = words(e.n).join(" "); return n === lq ? 0 : n === lq + " common" ? 1 : n.startsWith(lq) ? 2 : 3; };
+      return hits.sort((a, b) => rank(a) - rank(b) || a.n.length - b.n.length).slice(0, 8); }
+    W = W.slice(0, -1); }
+  return [];
+}
+const nil = (s) => !s || /^(nil|none|n\/a)$/i.test(String(s).trim());
+// What one entry puts on the card. Saves: a warrior at a level equal to the Hit Dice, one more for each 4 extra hit points
+// or part of 4 (DMG p. 65); a mindless monster saves at half that, except against poison and death magic.
+function mmLines(e) {
+  const out = {}, num = (s) => { const m = String(s).replace(/[−–]/g, "-").match(/^\s*(-?\d+)/); return m ? m[1] : ""; };
+  out.ac = num(e.AC);
+  out.th = /^\s*\d+\s*(\(\d+\))?\s*$/.test(e.th) ? num(e.th) : "";        // a single THAC0 only, not a range by Hit Dice
+  out.at = nil(e.at) ? "" : e.at; out.dm = nil(e.dm) ? "" : e.dm; out.mv = e.mv || ""; out.ml = e.ml || "";
+  const sp = [];
+  if (!nil(e.sa)) sp.push("SA: " + e.sa); if (!nil(e.sd)) sp.push("SD: " + e.sd); if (!nil(e.mr)) sp.push("MR: " + e.mr);
+  const h = String(e.hd || "").trim().match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
+  out.sv = "";
+  if (h) { const lv = +h[1] + (h[2] ? Math.ceil(+h[2] / 4) : 0);
+    if (/^non/i.test(e.in || "")) { out.sv = "F" + Math.ceil(lv / 2); sp.push("Poison/death saves as F" + lv); } else out.sv = "F" + lv; }
+  out.sp = sp.join("; ");
+  return out;
+}
+function mmView(st) {
+  if (!mm) return "";
+  if (!MM) return `<div class="mm"><div class="msg">Loading the Monstrous Manual…</div></div>`;
+  if (mm.pick) { const e = MM.find((x) => x.n === mm.pick); if (e) {
+    const row = (k, v) => nil(v) && k !== "Special" ? "" : `<dt>${k}</dt><dd>${esc(v)}</dd>`;
+    return `<div class="mm"><div class="hd">${esc(e.n)} <small>MM p. ${e.pg}</small></div><dl>
+      ${row("AC", e.AC)}${row("Hit Dice", e.hd)}${row("THAC0", e.th)}${row("Attacks", e.at)}${row("Damage", e.dm)}${row("Move", e.mv)}
+      ${row("Sp. attacks", e.sa)}${row("Sp. defences", e.sd)}${row("Magic res.", e.mr)}${row("Morale", e.ml)}${row("Intelligence", e.in)}${row("Size", e.sz)}${row("XP", e.xp)}</dl>
+      <div class="acts"><button id="mmfill" title="Copy into the empty lines only; anything you typed stays">Fill empty lines</button><button id="mmall" title="Copy every line, replacing what's there (hit points and the note are never touched)">Replace all lines</button>
+      <button class="q" id="mmback">Search</button>${st.mm === e.n ? `<button class="q" id="mmun" title="Forget the link (the lines stay)">Unlink</button>` : ""}<button class="q" id="mmclose">Close</button></div>
+      ${mm.msg ? `<div class="msg">${esc(mm.msg)}</div>` : ""}</div>`; } }
+  const hits = mmFind(mm.q);
+  return `<div class="mm"><input id="mmq" value="${esc(mm.q)}" placeholder="Monster name" autocomplete="off">
+    <div class="hits">${hits.map((e) => `<button data-mm="${esc(e.n)}">${esc(e.n)} <span style="color:var(--muted)">· AC ${esc(e.AC)} · HD ${esc(e.hd)}</span></button>`).join("") || `<div class="msg">No match. Try another name.</div>`}</div>
+    <div class="acts"><button class="q" id="mmclose">Close</button></div></div>`;
+}
+async function mmApply(all) {
+  const e = MM.find((x) => x.n === mm.pick); if (!e || !tok) return;
+  const L = mmLines(e), st = statsOf(tok), m = tok.metadata, have = { ac: Number.isInteger(m[AC]) ? String(m[AC]) : "", th: m[TH] > 0 ? String(m[TH]) : "" };
+  let n = 0;
+  for (const k of ["ac", "th", "at", "dm", "mv", "ml", "sp", "sv"]) {
+    const cur = k in have ? have[k] : (st[k] || "");
+    if (!L[k] || (!all && cur) || cur === L[k]) continue;
+    await save(k, L[k]); n++; [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); }
+  await save("mm", e.n); [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok);
+  mm = null; draw();
+}
 function draw() {
-  if (!tok) { app.innerHTML = `<p class="empty">Select a monster.</p>`; fit(); return; }
+  if (!tok) { close(); return; }   // its monster is gone (deleted, or another scene): no empty card
   const t = tok, m = t.metadata, max = +m[MAX] || 0, dmg = +m[DMG] || 0, hp = max - dmg, st = statsOf(t), sv = saves(st.sv);
   const cls = !max ? "" : hp <= 0 ? "down" : hp * 2 <= max ? "half" : "ok";
   const fx = Array.isArray(m[FX]) ? m[FX] : [];
-  app.innerHTML = `<div class="top"><input class="nm" data-k="name" value="${esc((t.text && t.text.plainText) || t.name || "")}" placeholder="Name" title="Click to rename this token" autocomplete="off"><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
+  app.innerHTML = `<div class="top"><input class="nm" data-k="name" value="${esc((t.text && t.text.plainText) || t.name || "")}" placeholder="Name" title="Click to rename this token" autocomplete="off"><button class="mmb${st.mm ? " on" : ""}" id="mmb" title="${st.mm ? "Monstrous Manual: " + esc(st.mm) : "Look this monster up in the Monstrous Manual"}">MM</button><button class="x" id="x" aria-label="Close" title="Close (Esc)">✕</button></div>
+    ${mmView(st)}
     <div class="big">
       <div><span class="k">AC</span><input data-k="ac" value="${esc(Number.isInteger(m[AC]) ? m[AC] : "")}" autocomplete="off"></div>
       <div><span class="k">HP</span><div class="hp"><span class="cur ${cls}">${max ? hp : dmg ? "−" + dmg : "–"}</span><span class="sl">/</span><input data-k="max" value="${max || ""}" inputmode="numeric" autocomplete="off" style="font-size:15px;width:42px" title="Maximum hit points">
@@ -105,7 +180,7 @@ function draw() {
 }
 // Refresh what changed without disturbing a box being typed in.
 function refresh() {
-  const a = document.activeElement;
+  const a = document.activeElement; if (a && a.id === "mmq") return;   // don't disturb the Monstrous Manual search being typed
   if (a && a.dataset && a.dataset.k && app.contains(a)) { const saved = { k: a.dataset.k, v: a.value, s: a.selectionStart }; draw();
     const b = app.querySelector(`[data-k="${saved.k}"]`); if (b) { b.value = saved.v; b.focus(); try { b.setSelectionRange(saved.s, saved.s); } catch (e) {} } }
   else draw();
@@ -113,7 +188,7 @@ function refresh() {
 const fit = () => { requestAnimationFrame(() => { try { OBR.popover.setHeight(POP, Math.ceil(app.getBoundingClientRect().height) + 2); } catch (e) {} }); };
 
 async function load(newId) {
-  id = newId; const [t] = id ? await OBR.scene.items.getItems([id]) : []; tok = t || null;
+  id = newId; mm = null; const [t] = id ? await OBR.scene.items.getItems([id]) : []; tok = t || null;
   // A token new to the map takes its kind's lines from what this computer remembers.
   if (tok && !tok.metadata[STATS]) { const L = lib()[kindKey(tok)];
     if (L) { await OBR.scene.items.updateItems([tok.id], (ds) => { for (const d of ds) { d.metadata[STATS] = L.stats || {};
@@ -147,11 +222,25 @@ async function save(k, raw) {
   const [t] = await OBR.scene.items.getItems([tok.id]); if (t) { const L = lib();
     L[key] = { stats: t.metadata[STATS] || {}, ac: Number.isInteger(t.metadata[AC]) ? t.metadata[AC] : null, th: t.metadata[TH] > 0 ? t.metadata[TH] : null }; LS.set("dt-kinds", L); }
 }
+app.addEventListener("input", (e) => { if (e.target.id !== "mmq" || !mm) return; mm.q = e.target.value;
+  const box = app.querySelector(".mm .hits"); if (box) { const tmp = document.createElement("div"); tmp.innerHTML = mmView(statsOf(tok)); box.replaceWith(tmp.querySelector(".hits")); fit(); } });
 app.addEventListener("change", (e) => { const el = e.target;
   if (el.dataset.k) save(el.dataset.k, el.value); });
-app.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); } });
+app.addEventListener("keydown", (e) => {
+  if (e.target.id === "mmq") { if (e.key === "Enter") { e.preventDefault(); const f = app.querySelector(".mm .hits button"); if (f) f.click(); }
+    if (e.key === "Escape") { e.stopPropagation(); mm = null; draw(); } return; }
+  if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); } });
 app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }
   if (b.id === "x") return close();
+  if (b.id === "mmb") { if (mm) { mm = null; draw(); return; } const st = statsOf(tok);
+    mm = { q: st.mm || kindName(tok), pick: st.mm || null }; draw();
+    try { await mmData(); } catch (err) { mm = null; draw(); return; }
+    if (!mm.pick) { const h = mmFind(mm.q); if (h.length === 1) mm.pick = h[0].n; } draw(); const q = document.getElementById("mmq"); if (q) { q.focus(); q.select(); } return; }
+  if (b.dataset.mm) { mm.pick = b.dataset.mm; draw(); return; }
+  if (b.id === "mmback") { mm.pick = null; draw(); const q = document.getElementById("mmq"); if (q) q.focus(); return; }
+  if (b.id === "mmclose") { mm = null; draw(); return; }
+  if (b.id === "mmfill" || b.id === "mmall") { await mmApply(b.id === "mmall"); return; }
+  if (b.id === "mmun") { await save("mm", ""); [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); mm = null; draw(); return; }
   if (b.dataset.hp) { const d = +b.dataset.hp; await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const n = Math.max(0, (+x.metadata[DMG] || 0) + d); if (n) x.metadata[DMG] = n; else delete x.metadata[DMG]; } }); return; }
   if (b.dataset.spell) { lookUp(b.dataset.spell); return; }
   if (b.dataset.cast) { const k = b.dataset.cast, i = +b.dataset.i;
@@ -175,7 +264,7 @@ function lookUp(spell) {
   }, 400);
 }
 function close() { chan.postMessage({ closed: true }); OBR.popover.close(POP); }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) close(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(e.target && e.target.id === "mmq") && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) close(); });
 chan.onmessage = (e) => { if (e.data && e.data.show && e.data.show !== id) load(e.data.show); };
 OBR.onReady(() => {
   load(id);

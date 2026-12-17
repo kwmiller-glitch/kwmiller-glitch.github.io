@@ -285,14 +285,15 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=33&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=35&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
 let lastSel = "";
 async function onSelect(sel) {
   const key = (sel || []).join(","); if (key === lastSel) return; lastSel = key;
-  if (!sel || sel.length !== 1) return;
+  // Selecting only switches a card that's already open; it never opens one (that's the damage tool or the right-click menu).
+  if (!cardOpen || !sel || sel.length !== 1) return;
   const [t] = await OBR.scene.items.getItems(sel); if (t) showCard(t);
 }
 const DICE = "rodeo.owlbear.dice/";
