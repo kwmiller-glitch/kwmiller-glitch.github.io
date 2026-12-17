@@ -28,6 +28,8 @@ input::placeholder,textarea::placeholder{color:rgba(255,255,255,.28)}
 .fx{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.fx button{border:1px solid #b98cff;border-radius:12px;background:transparent;color:#e6d6ff;font:12.5px inherit;font-family:inherit;padding:2px 9px;cursor:pointer}
 textarea{width:100%;margin-top:8px;resize:none;height:44px;font-size:13px}
 .empty{color:var(--muted);padding:10px 0}
+main{position:relative}
+.peek{position:absolute;box-sizing:border-box;z-index:5;pointer-events:none;background:#2b3046;border:1px solid #8cc8ff;border-radius:5px;padding:3px 6px;font-size:14px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;box-shadow:0 4px 12px rgba(0,0,0,.45)}
 .mmb{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--muted);border-radius:5px;font:700 11px inherit;font-family:inherit;padding:2px 6px;cursor:pointer;letter-spacing:.04em}
 .mmb:hover{color:#fff}.mmb.on{color:#8cc8ff;border-color:rgba(140,200,255,.55)}
 .mm{border:1px solid rgba(140,200,255,.35);border-radius:7px;padding:7px 8px;margin:0 0 9px;background:rgba(0,0,0,.18);font-size:12.5px}
@@ -227,6 +229,7 @@ async function mmApply(all) {
   mm = null; draw();
 }
 function draw() {
+  peek = null;
   if (!tok) { close(); return; }   // its monster is gone (deleted, or another scene): no empty card
   const t = tok, m = t.metadata, max = +m[MAX] || 0, dmg = +m[DMG] || 0, hp = max - dmg, st = statsOf(t), sv = saves(st.sv);
   const cls = !max ? "" : hp <= 0 ? "down" : hp * 2 <= max ? "half" : "ok";
@@ -240,7 +243,7 @@ function draw() {
       <div><span class="k">THAC0</span><input data-k="th" value="${esc(m[TH] > 0 ? m[TH] : "")}" inputmode="numeric" autocomplete="off"></div>
     </div>
     ${max ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
-    <div class="rows">${LINES.map(([k, l, ph]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" title="${esc(st[k] || "")}" placeholder="${ph}" autocomplete="off">`).join("")}</div>
+    <div class="rows">${LINES.map(([k, l, ph]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" placeholder="${ph}" autocomplete="off">`).join("")}</div>
     ${spellChips(t, st)}
     <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" placeholder="e.g. F4" autocomplete="off" title="Type F4 (saves as a 4th-level fighter) or the five numbers">
       <span class="nums" title="${sv ? SV_NAMES.map((n, i) => n + " " + sv[i]).join(" · ") : ""}">${sv ? sv.join(" · ") : ""}</span></div>
@@ -292,6 +295,19 @@ async function save(k, raw) {
   const [t] = await OBR.scene.items.getItems([tok.id]); if (t) { const L = lib();
     L[key] = { stats: t.metadata[STATS] || {}, ac: Number.isInteger(t.metadata[AC]) ? t.metadata[AC] : null, th: t.metadata[TH] > 0 ? t.metadata[TH] : null }; LS.set("dt-kinds", L); }
 }
+// A line too long for its box: resting the mouse on it shows all of it right there, wrapped, over the lines below.
+let peek = null;
+function hidePeek() { if (peek) { peek.remove(); peek = null; fit(); } }
+app.addEventListener("mouseover", (e) => {
+  const el = e.target; if (!(el.matches && el.matches(".rows input")) || el === document.activeElement || el.scrollWidth <= el.clientWidth + 1) return;
+  hidePeek(); const r = el.getBoundingClientRect(), a = app.getBoundingClientRect();
+  peek = document.createElement("div"); peek.className = "peek"; peek.textContent = el.value;
+  peek.style.left = (r.left - a.left) + "px"; peek.style.top = (r.top - a.top) + "px"; peek.style.width = r.width + "px"; app.appendChild(peek);
+  const need = Math.ceil(r.top - a.top + peek.offsetHeight + 4);                // make room if it runs past the bottom of the card
+  if (need > a.height) { try { OBR.popover.setHeight(POP, need + 2); } catch (err) {} }
+});
+app.addEventListener("mouseout", (e) => { if (e.target.matches && e.target.matches(".rows input")) hidePeek(); });
+app.addEventListener("focusin", hidePeek);
 app.addEventListener("input", (e) => { if (e.target.id !== "mmq" || !mm) return; mm.q = e.target.value;
   const box = app.querySelector(".mm .hits"); if (box) { const tmp = document.createElement("div"); tmp.innerHTML = mmView(statsOf(tok)); box.replaceWith(tmp.querySelector(".hits")); fit(); } });
 app.addEventListener("change", (e) => { const el = e.target;
