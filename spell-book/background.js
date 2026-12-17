@@ -7,7 +7,7 @@ const ID = "spell-book", PANEL = ID + "/panel";
 // outside, so if the panel closed a moment ago that click was meant to close it: don't open it again.
 let closedAt = 0, open = false;
 new BroadcastChannel(ID).onmessage = (m) => { if (m.data === "closed") { closedAt = Date.now(); open = false; }
-  else if (m.data && m.data.open) openAt(m.data.open); };          // a monster card asked to look a spell up
+  else if (m.data && m.data.open) { m.target.postMessage({ opening: m.data.open }); openAt(m.data.open); } };          // a monster card asked to look a spell up
 async function openAt(spell) { if (open) { await OBR.popover.close(PANEL); open = false; } closedAt = 0; await toggle(spell); }
 
 async function toggle(spell) {

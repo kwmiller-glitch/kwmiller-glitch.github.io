@@ -153,13 +153,27 @@ app.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagNa
 app.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b || !tok) { if (b && b.id === "x") close(); return; }
   if (b.id === "x") return close();
   if (b.dataset.hp) { const d = +b.dataset.hp; await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const n = Math.max(0, (+x.metadata[DMG] || 0) + d); if (n) x.metadata[DMG] = n; else delete x.metadata[DMG]; } }); return; }
-  if (b.dataset.spell) { try { new BroadcastChannel("spell-book").postMessage({ open: b.dataset.spell }); } catch (err) {} return; }
+  if (b.dataset.spell) { lookUp(b.dataset.spell); return; }
   if (b.dataset.cast) { const k = b.dataset.cast, i = +b.dataset.i;
     await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const u = Object.assign({}, x.metadata[CAST] || {}), n = u[k] || 0;
       u[k] = i < n ? n - 1 : n + 1; if (!u[k]) delete u[k]; if (Object.keys(u).length) x.metadata[CAST] = u; else delete x.metadata[CAST]; } }); return; }
   if (b.id === "rest") { await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) delete x.metadata[CAST]; }); return; }
   if (b.dataset.end !== undefined) { const i = +b.dataset.end; await OBR.scene.items.updateItems([tok.id], (ds) => { for (const x of ds) { const l = (x.metadata[FX] || []).filter((_, j) => j !== i); if (l.length) x.metadata[FX] = l; else delete x.metadata[FX]; } }); }
 });
+// Open the Spell Book at a spell. The Spell Book's own background does it (and answers at once); if no answer comes,
+// e.g. the browser still has an older copy of the Spell Book loaded, the card opens the book's panel itself.
+function lookUp(spell) {
+  let answered = false; const ch = new BroadcastChannel("spell-book");
+  ch.onmessage = (m) => { if (m.data && m.data.opening) answered = true; };
+  ch.postMessage({ open: spell });
+  setTimeout(async () => { ch.close(); if (answered) return;
+    let vw = 1400, vh = 900; try { vw = await OBR.viewport.getWidth(); vh = await OBR.viewport.getHeight(); } catch (e) {}
+    const width = Math.round(Math.min(900, Math.max(560, vw * 0.5))), height = Math.max(420, vh - 110);
+    try { await OBR.popover.close("spell-book/panel"); } catch (e) {}
+    OBR.popover.open({ id: "spell-book/panel", url: `/spell-book/spells.html?obr=1&v=10&mw=${width}&mh=${height}&spell=${encodeURIComponent(spell)}`, width, height,
+      anchorReference: "POSITION", anchorPosition: { left: vw - 76, top: 66 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" }, transformOrigin: { horizontal: "RIGHT", vertical: "TOP" } });
+  }, 400);
+}
 function close() { chan.postMessage({ closed: true }); OBR.popover.close(POP); }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) close(); });
 chan.onmessage = (e) => { if (e.data && e.data.show && e.data.show !== id) load(e.data.show); };
