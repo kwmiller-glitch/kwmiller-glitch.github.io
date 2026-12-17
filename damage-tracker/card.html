@@ -408,14 +408,14 @@ app.addEventListener("mouseover", (e) => {
     const left = Math.max(4, Math.min(r.left - a.left, a.width - peek.offsetWidth - 4));
     peek.style.left = left + "px"; peek.style.top = (r.bottom - a.top + 4) + "px";
     const need = Math.ceil(r.bottom - a.top + 4 + peek.offsetHeight + 4);
-    if (need > a.height) { try { OBR.popover.setHeight(POP, need + 2); } catch (err) {} }
+    if (need > a.height) { try { OBR.popover.setHeight(POP, need + 14); } catch (err) {} }
     return; }
   const el = e.target; if (!(el.matches && el.matches(".rows input")) || el === document.activeElement || el.scrollWidth <= el.clientWidth + 1) return;
   hidePeek(); const r = el.getBoundingClientRect(), a = app.getBoundingClientRect();
   peek = document.createElement("div"); peek.className = "peek"; peek.textContent = el.value;
   peek.style.left = (r.left - a.left) + "px"; peek.style.top = (r.top - a.top) + "px"; peek.style.width = r.width + "px"; app.appendChild(peek);
   const need = Math.ceil(r.top - a.top + peek.offsetHeight + 4);                // make room if it runs past the bottom of the card
-  if (need > a.height) { try { OBR.popover.setHeight(POP, need + 2); } catch (err) {} }
+  if (need > a.height) { try { OBR.popover.setHeight(POP, need + 14); } catch (err) {} }
 });
 app.addEventListener("mouseout", (e) => { if (e.target.matches && e.target.matches(".rows input, [data-peek]")) hidePeek(); });
 app.addEventListener("focusin", hidePeek);
