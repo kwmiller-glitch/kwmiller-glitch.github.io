@@ -17,37 +17,14 @@ function change(items, fn) {
   });
 }
 
+// The right-click menu: just the card now. (The damage tool, its Effects mode and the damage/HP menu items are retired:
+// the card does all of it for the token it shows. Their code is kept below, unused, in case any of it is wanted back.)
 function addMenu() {
-  OBR.contextMenu.create({
-    id: ID + "/down",
-    icons: [{ icon: "/damage-tracker/down.svg", label: "1 damage", filter: { roles: ["GM"], every: [onToken, notPC] } }],
-    onClick: (ctx) => change(ctx.items, (n) => n + 1),
-  });
-  OBR.contextMenu.create({
-    id: ID + "/up",
-    icons: [{ icon: "/damage-tracker/up.svg", label: "Take back 1 damage", filter: { roles: ["GM"], every: [onToken, notPC, damaged] } }],
-    onClick: (ctx) => change(ctx.items, (n) => n - 1),
-  });
-  OBR.contextMenu.create({
-    id: ID + "/rollhp",
-    icons: [{ icon: "/damage-tracker/roll.svg", label: "Roll hit points in the dice tray", filter: { roles: ["GM"], every: [onToken, notPC] } }],
-    onClick: (ctx) => armRoll(ctx.items),
-  });
-  OBR.contextMenu.create({
-    id: ID + "/typehp",
-    icons: [{ icon: "/damage-tracker/type.svg", label: "Type hit points", filter: { roles: ["GM"], every: [onToken, notPC] } }],
-    onClick: (ctx, elementId) => { const ms = ctx.items.filter((t) => !charFor(t)); if (ms.length) openSetHP(ms, elementId); },
-  });
   OBR.contextMenu.create({
     id: ID + "/card",
     icons: [{ icon: "/damage-tracker/card.svg", label: "Card (open or close)", filter: { roles: ["GM"], max: 1, every: [onToken] } }],
     // Opens the card, or closes it if it's open: this works even when the card's own page failed to load and has no ✕.
     onClick: (ctx) => { const t = ctx.items[0]; if (cardOpen) { OBR.popover.close(CARD); cardOpen = false; cardId = null; return; } if (t) showCard(t, true); },
-  });
-  OBR.contextMenu.create({
-    id: ID + "/clear",
-    icons: [{ icon: "/damage-tracker/clear.svg", label: "Clear damage", filter: { roles: ["GM"], every: [onToken, damaged] } }],
-    onClick: (ctx) => change(ctx.items, () => 0),
   });
 }
 
@@ -285,7 +262,7 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=44&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=45&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
@@ -388,9 +365,8 @@ OBR.onReady(async () => {
   // The GM's copy counts effects down as the round pill moves on.
   { const m = await OBR.room.getMetadata(); lastRound = ((m["thac0-helper/settings"] || {}).round) || 0; }
   OBR.room.onMetadataChange((m) => onRound(((m["thac0-helper/settings"] || {}).round) || 0));
-  addTool(); connectSheets();
+  connectSheets();
   // Every time the damage tool is picked, it starts in Damage mode, even if it was left on Effects last time.
-  OBR.tool.onToolChange((id) => { if (id === TOOL) OBR.tool.getActiveToolMode().then((m) => { if (m !== MODE) OBR.tool.activateMode(TOOL, MODE); }).catch(() => {}); });
   OBR.player.onChange((p) => { onMyRoll(p.metadata || {}); onSelect(p.selection); });
   let unsub = null;
   const start = () => { if (unsub) unsub(); unsub = OBR.scene.items.onChange(() => sync()); sync(); };

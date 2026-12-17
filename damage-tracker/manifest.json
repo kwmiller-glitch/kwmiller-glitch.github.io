@@ -1,9 +1,9 @@
 {
-  "name": "Damage Tracker",
-  "version": "1.0.1",
+  "name": "Token Cards",
+  "version": "1.1.0",
   "manifest_version": 1,
   "author": "kwmiller",
-  "description": "GM-only damage counters on monster tokens: ▼ adds a point of damage, ▲ takes it back. Players see nothing.",
+  "description": "GM-only cards for tokens: select a monster or PC to see and change its hit points, AC, THAC0, stats and statuses.",
   "icon": "/damage-tracker/icon.svg",
   "background_url": "/damage-tracker/background.html"
 }
