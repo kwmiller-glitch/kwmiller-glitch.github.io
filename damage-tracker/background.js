@@ -262,7 +262,7 @@ async function syncFx() {
 // ---------- typing a monster's hit points ----------
 const asked = new Set();
 async function openSetHP(ms, elementId, at) {
-  const url = "/damage-tracker/sethp.html?v=28&ids=" + ms.map((t) => t.id).join(",");
+  const url = "/damage-tracker/sethp.html?v=32&ids=" + ms.map((t) => t.id).join(",");
   if (elementId) return OBR.popover.open({ id: ID + "/sethp", url, width: 460, height: 56, anchorElementId: elementId,
     anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" }, transformOrigin: { horizontal: "CENTER", vertical: "TOP" } });
   let left = 600, top = 300;                                  // next to the token on screen
@@ -285,7 +285,7 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=32&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=33&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }

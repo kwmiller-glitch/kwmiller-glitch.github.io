@@ -26,7 +26,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   e.preventDefault();
   const v = parseInt(n.value.replace(/[^\d]/g, ""), 10);
   const ac = parseInt(a.value.replace(/[−–]/g, "-").replace(/[^\d-]/g, ""), 10);
-  const t0 = parseInt(th.value.replace(/[^\d]/g, ""), 10);
+  const t0 = parseInt((th.value.match(/\d+/) || [""])[0], 10);   // the first number: "18/16" is 18, not 1816
   if (!v && isNaN(ac) && a.value.trim()) return;
   const items = await OBR.scene.items.getItems(ids);
   await OBR.scene.items.updateItems(items, (ds) => { for (const d of ds) {

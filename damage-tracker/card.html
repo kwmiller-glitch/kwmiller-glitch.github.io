@@ -135,7 +135,7 @@ async function save(k, raw) {
     return; }
   // the kind's lines: every token of this kind on the map, and this computer's memory of the kind
   const same = await OBR.scene.items.getItems((i) => i.layer === "CHARACTER" && kindKey(i) === key);
-  const num = (s, neg) => { const n = parseInt(s.replace(/[−–]/g, "-").replace(neg ? /[^\d-]/g : /[^\d]/g, ""), 10); return isNaN(n) ? null : n; };
+  const num = (s, neg) => { const m = s.replace(/[−–]/g, "-").match(neg ? /-?\d+/ : /\d+/); return m ? parseInt(m[0], 10) : null; };   // the first number only
   const src = tok.metadata;
   await OBR.scene.items.updateItems(same.map((i) => i.id), (ds) => { for (const d of ds) {
     // the others of this kind also pick up this one's AC and THAC0 if they have none yet
