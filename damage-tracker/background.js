@@ -262,15 +262,17 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=48&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=49&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
 let lastSel = "";
 async function onSelect(sel) {
   const key = (sel || []).join(","); if (key === lastSel) return; lastSel = key;
-  // Selecting one monster opens its card (or switches the open card to it). PCs, several tokens, or nothing: the card is left alone.
-  if (!sel || sel.length !== 1) return;
+  // Selecting one token opens its card (or switches the open card to it). Several tokens: the card is left alone.
+  // Nothing selected (Esc on the map, or a click on empty map): the card closes.
+  if (!sel || !sel.length) { if (cardOpen) { cardOpen = false; cardId = null; OBR.popover.close(CARD); } return; }
+  if (sel.length !== 1) return;
   const [t] = await OBR.scene.items.getItems(sel); if (t) showCard(t);
 }
 const DICE = "rodeo.owlbear.dice/";
