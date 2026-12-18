@@ -406,16 +406,17 @@ app.addEventListener("mouseover", (e) => {
       peek.appendChild(g); } else peek.textContent = pe.dataset.peek;
     app.appendChild(peek);
     const left = Math.max(4, Math.min(r.left - a.left, a.width - peek.offsetWidth - 4));
-    peek.style.left = left + "px"; peek.style.top = (r.bottom - a.top + 4) + "px";
-    const need = Math.ceil(r.bottom - a.top + 4 + peek.offsetHeight + 4);
-    if (need > a.height) { try { OBR.popover.setHeight(POP, need + 14); } catch (err) {} }
+    // below the line if it fits inside the card, otherwise above it (the card's edge would cut it off)
+    const below = r.bottom - a.top + 4, fits = below + peek.offsetHeight + 6 <= a.height;
+    peek.style.left = left + "px"; peek.style.top = (fits ? below : Math.max(2, r.top - a.top - peek.offsetHeight - 4)) + "px";
     return; }
   const el = e.target; if (!(el.matches && el.matches(".rows input")) || el === document.activeElement || el.scrollWidth <= el.clientWidth + 1) return;
   hidePeek(); const r = el.getBoundingClientRect(), a = app.getBoundingClientRect();
   peek = document.createElement("div"); peek.className = "peek"; peek.textContent = el.value;
-  peek.style.left = (r.left - a.left) + "px"; peek.style.top = (r.top - a.top) + "px"; peek.style.width = r.width + "px"; app.appendChild(peek);
-  const need = Math.ceil(r.top - a.top + peek.offsetHeight + 4);                // make room if it runs past the bottom of the card
-  if (need > a.height) { try { OBR.popover.setHeight(POP, need + 14); } catch (err) {} }
+  peek.style.left = (r.left - a.left) + "px"; peek.style.width = r.width + "px"; app.appendChild(peek);
+  // opens downward over the lines below; near the bottom of the card it opens upward instead, so nothing is cut off
+  const down = r.top - a.top, fits = down + peek.offsetHeight + 6 <= a.height;
+  peek.style.top = (fits ? down : Math.max(2, r.bottom - a.top - peek.offsetHeight)) + "px";
 });
 app.addEventListener("mouseout", (e) => { if (e.target.matches && e.target.matches(".rows input, [data-peek]")) hidePeek(); });
 app.addEventListener("focusin", hidePeek);
