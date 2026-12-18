@@ -262,17 +262,17 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=51&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=52&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
 let lastSel = "";
 async function onSelect(sel) {
   const key = (sel || []).join(","); if (key === lastSel) return; lastSel = key;
-  // Selecting one token opens its card (or switches the open card to it). Several tokens: the card is left alone.
-  // Nothing selected (Esc on the map, or a click on empty map): the card closes.
+  // Selecting a token never opens a card (dropping or moving tokens selects them too): right-click → Card does.
+  // While a card is open, selecting another token switches it; nothing selected (a click on empty map) closes it.
   if (!sel || !sel.length) { if (cardOpen) { cardOpen = false; cardId = null; OBR.popover.close(CARD); } return; }
-  if (sel.length !== 1) return;
+  if (!cardOpen || sel.length !== 1) return;
   const [t] = await OBR.scene.items.getItems(sel); if (t) showCard(t);
 }
 const DICE = "rodeo.owlbear.dice/";
