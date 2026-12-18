@@ -262,15 +262,14 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=53&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=54&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
 let lastSel = "";
 // Clicking a token opens its card, but placing or moving a token (which selects it too) doesn't:
 //  - a token just dropped onto the map never opens one;
-//  - the card waits a moment after the click, and doesn't open if the token was dragged in that time;
-//  - if a drag finishes just after the card opened, the card closes again.
+//  - a click opens the card at once; if the token turns out to have been dragged, the card closes when it's dropped.
 const seenIds = new Set(), bornAt = new Map(); let itemsLoaded = false, pendingOpen = null, openedFor = null;
 const posKey = (t) => t && t.position ? Math.round(t.position.x) + "," + Math.round(t.position.y) : "";
 function watchMoves(items) {
@@ -290,12 +289,7 @@ async function onSelect(sel) {
   const [t] = await OBR.scene.items.getItems(sel); if (!t) return;
   if (cardOpen) { showCard(t); return; }                                   // an open card just follows the click
   if (Date.now() - (bornAt.get(t.id) || 0) < 4000) return;                 // just dropped onto the map
-  const p = pendingOpen = { id: t.id, pos: posKey(t) };
-  setTimeout(async () => {
-    if (pendingOpen !== p || lastSel !== p.id) return;
-    const [u] = await OBR.scene.items.getItems([p.id]); if (!u || posKey(u) !== p.pos) return;   // it was dragged
-    openedFor = { id: u.id, pos: p.pos, at: Date.now() }; showCard(u);
-  }, 450);
+  openedFor = { id: t.id, pos: posKey(t), at: Date.now() }; showCard(t);   // at once; closed again if it turns out to be a drag
 }
 const DICE = "rodeo.owlbear.dice/";
 let rollQueue = [], rollAt = 0, seenRoll = "";
