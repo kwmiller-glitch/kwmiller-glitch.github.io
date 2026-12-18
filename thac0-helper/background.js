@@ -92,6 +92,7 @@ function consider(player) {
   const sv = saveFor(player, who);
   if (sv) {
     usedSaves.add(sv.at);
+    if (sv.gm && role !== "GM") return;                     // a monster's save (called from its card): the DM's screen only
     const entry = describeSave(sv.name, r, sv); entry.k = key;
     remember(entry); lines.push(entry); showBanner();
     if (role === "GM") OBR.room.setMetadata({ [SAVE_KEY]: undefined }).catch(() => {});   // one roll answers one call
@@ -136,6 +137,7 @@ let pendingSave = null; const usedSaves = new Set();
 function saveFor(player, who) {
   const sv = pendingSave;
   if (!sv || !sv.need || usedSaves.has(sv.at) || Date.now() - sv.at > SAVE_TTL) return null;
+  if (sv.gm && !(player.role === "GM" || (player.id === myId && role === "GM"))) return null;           // a monster's save is answered by the DM's own roll
   return sv;
 }
 

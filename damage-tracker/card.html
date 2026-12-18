@@ -43,6 +43,11 @@ main{position:relative}
 .fxrow button{border:1px solid rgba(185,140,255,.6);background:rgba(185,140,255,.18);color:#fff;border-radius:5px;font:inherit;font-family:inherit;padding:3px 8px;cursor:pointer}
 .fxrow button.q{background:none;border-color:var(--line);color:var(--muted)}
 .peek{position:absolute;box-sizing:border-box;z-index:5;pointer-events:none;background:#2b3046;border:1px solid #8cc8ff;border-radius:5px;padding:3px 6px;font-size:14px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;box-shadow:0 4px 12px rgba(0,0,0,.45)}
+.nums{display:inline-flex;align-items:center;flex-wrap:wrap;gap:0 1px}.nums .dot{color:var(--muted);padding:0 1px}
+.svn{border:1px solid transparent;background:none;color:inherit;font:inherit;font-family:inherit;padding:1px 4px;border-radius:4px;cursor:pointer}
+.svn:hover:not(:disabled){border-color:var(--line);background:rgba(255,255,255,.08);color:#fff}.svn:disabled{cursor:default}
+.svn.on{border-color:#e0b84f;background:rgba(224,184,79,.2);color:#fff;font-weight:700}.nums .wait{color:#e0b84f;font-size:11.5px;margin-left:6px}
+.peek .ph{color:var(--muted);font-size:11.5px;margin-top:3px}
 .peek.list{width:auto;max-width:280px;font-size:13px}.peek .pg{display:grid;grid-template-columns:auto auto;gap:1px 14px}.peek .pg b{text-align:right}
 .mmb{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--muted);border-radius:5px;font:700 11px inherit;font-family:inherit;padding:2px 6px;cursor:pointer;letter-spacing:.04em}
 .mmb:hover{color:#fff}.mmb.on{color:#8cc8ff;border-color:rgba(140,200,255,.55)}
@@ -242,6 +247,25 @@ async function mmApply(all) {
     [tok] = (await OBR.scene.items.getItems([tok.id])).concat(tok); }
   mm = null; draw();
 }
+// ---------- calling a saving throw: click a number, and the next d20 is read as that save ----------
+// The same call Party Sheets makes (the THAC0 Helper answers it with a banner). A PC's save: the next d20 anyone rolls,
+// shown to everyone. A monster's save: the DM's own next (visible) d20 only, shown on the DM's screen only.
+const SAVE_KEY = "party-sheets/save", SAVE_TTL = 3 * 60 * 1000;
+const SV_FULL = ["paralyzation, poison or death magic", "rod, staff or wand", "petrification or polymorph", "breath weapon", "spell"];
+let called = null;
+const isCalled = (who, i) => !!called && called.id === who && called.k === "sv" + (i + 1) && Date.now() - called.at < SAVE_TTL;
+async function callSave(who, name, i, need, gm) {
+  if (!(need > 0)) return;
+  const next = isCalled(who, i) ? undefined : Object.assign({ id: who, name, player: "", k: "sv" + (i + 1), label: SV_FULL[i], need, at: Date.now() }, gm ? { gm: true } : {});
+  called = next || null; draw();
+  try { await OBR.room.setMetadata({ [SAVE_KEY]: next }); } catch (e) {}
+}
+function saveButtons(vals, who) {
+  const any = vals.some((_, i) => isCalled(who, i));
+  return vals.map((x, i) => `<button class="svn${isCalled(who, i) ? " on" : ""}" data-svi="${i}"${numOf(x) > 0 ? "" : " disabled"}>${esc(x || "–")}</button>`).join(`<span class="dot">·</span>`)
+    + (any ? `<span class="wait">waiting for the d20</span>` : "");
+}
+
 // ---------- PCs: a short version of their Party Sheets card, live from the tracker's database ----------
 // A token is a PC when its name matches a character on the party sheets (same name, or a shared word of 3+ letters),
 // the same matching the hit points under PC tokens use. Hit points changed here are saved on the sheet.
@@ -290,7 +314,7 @@ function drawPC(t, c) {
     ${max && hp !== null ? `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, hp / max * 100))}%;background:currentColor"></i></div>` : ""}
     <div class="rows">${ws.length ? `<label>Weapon</label><span class="wpn">${ws.map((w) => `<button data-wact="${w.i}" aria-pressed="${!!act && act.i === w.i}" title="${act && act.i === w.i ? "In use" : "Switch to this (the THAC0 Helper uses it)"}">${esc(w.n + bon(w))}</button>`).join("")}</span>` : ""}
       ${c.move ? `<label>Move</label><span class="rv">${esc(c.move)}</span>` : ""}</div>
-    ${sv.some(Boolean) ? `<div class="sv">Saves <span class="nums" data-peek="${esc(PC_SAVES.map(([, n], i) => n + "\t" + (sv[i] || "–")).join("\n"))}">${sv.map((x) => x || "–").join(" · ")}</span></div>` : ""}
+    ${sv.some(Boolean) ? `<div class="sv">Saves <span class="nums" data-peek="${esc(PC_SAVES.map(([, n], i) => n + "\t" + (sv[i] || "–")).join("\n"))}">${saveButtons(sv, c.id)}</span></div>` : ""}
     ${fxHTML(t)}`;
   fit();
 }
@@ -341,7 +365,7 @@ function draw() {
     <div class="rows">${LINES.map(([k, l]) => `<label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" value="${esc(st[k] || "")}" autocomplete="off">`).join("")}</div>
     ${spellChips(t, st)}
     <div class="sv">Saves <input data-k="sv" value="${esc(st.sv || "")}" autocomplete="off" data-peek="Type F4 (saves as a 4th-level fighter), C5, T3, M6, or the five numbers">
-      <span class="nums"${sv ? ` data-peek="${esc(SV_NAMES.map((n, i) => n + "\t" + sv[i]).join("\n"))}"` : ""}>${sv ? sv.join(" · ") : ""}</span></div>
+      <span class="nums"${sv ? ` data-peek="${esc(SV_NAMES.map((n, i) => n + "\t" + sv[i]).join("\n"))}"` : ""}>${sv ? saveButtons(sv.map(String), t.id) : ""}</span></div>
     ${fxHTML(t)}
     <textarea data-k="note" placeholder="Note">${esc(m[NOTE] || "")}</textarea>`;
   fit();
@@ -403,7 +427,9 @@ app.addEventListener("mouseover", (e) => {
     const rows = pe.dataset.peek.split("\n").map((l) => l.split("\t"));
     if (rows.every((x) => x.length === 2)) { const g = document.createElement("div"); g.className = "pg";
       for (const [k, v] of rows) { const a1 = document.createElement("span"), b1 = document.createElement("b"); a1.textContent = k; b1.textContent = v; g.append(a1, b1); }
-      peek.appendChild(g); } else peek.textContent = pe.dataset.peek;
+      peek.appendChild(g);
+      if (pe.classList.contains("nums")) { const h = document.createElement("div"); h.className = "ph"; h.textContent = "Click a number to call that save"; peek.appendChild(h); } }
+    else peek.textContent = pe.dataset.peek;
     app.appendChild(peek);
     const left = Math.max(4, Math.min(r.left - a.left, a.width - peek.offsetWidth - 4));
     // below the line if it fits inside the card, otherwise above it (the card's edge would cut it off)
@@ -418,7 +444,9 @@ app.addEventListener("mouseover", (e) => {
   const down = r.top - a.top, fits = down + peek.offsetHeight + 6 <= a.height;
   peek.style.top = (fits ? down : Math.max(2, r.bottom - a.top - peek.offsetHeight)) + "px";
 });
-app.addEventListener("mouseout", (e) => { if (e.target.matches && e.target.matches(".rows input, [data-peek]")) hidePeek(); });
+app.addEventListener("mouseout", (e) => { const t = e.target, pe = t.closest && t.closest("[data-peek]");
+  if (pe) { if (!(e.relatedTarget && pe.contains(e.relatedTarget))) hidePeek(); return; }
+  if (t.matches && t.matches(".rows input")) hidePeek(); });
 app.addEventListener("focusin", hidePeek);
 app.addEventListener("input", (e) => { if (e.target.id !== "mmq" || !mm) return; mm.q = e.target.value;
   const box = app.querySelector(".mm .hits"); if (box) { const tmp = document.createElement("div"); tmp.innerHTML = mmView(statsOf(tok)); box.replaceWith(tmp.querySelector(".hits")); fit(); } });
@@ -436,6 +464,10 @@ app.addEventListener("click", async (e) => { const b = e.target.closest("button"
   if (b.id === "sheet") { const c = pcOf(tok); if (c) openSheet(c); return; }
   if (b.dataset.wact) { const c = pcOf(tok), i = +b.dataset.wact; if (!c || c.wact === i) return; c.wact = i; draw();   // saved on the sheet, as Party Sheets does
     try { if (sheetApi) await sheetApi(c.id, { wact: i }); } catch (err) {} return; }
+  if (b.dataset.svi !== undefined) { const i = +b.dataset.svi, c = pcOf(tok);
+    if (c) callSave(c.id, c.name, i, numOf(c[PC_SAVES[i][0]]), false);
+    else { const v = saves(statsOf(tok).sv); if (v) callSave(tok.id, kindName(tok) || "Monster", i, v[i], true); }
+    return; }
   if (b.dataset.pchp) { const c = pcOf(tok); if (c) pcBump(c, +b.dataset.pchp); return; }
   if (b.id === "fxopen") { fxAdd = { pick: "" }; draw(); const n = document.getElementById("fxn"); if (n) n.focus(); return; }
   if (b.id === "fxcancel") { fxAdd = null; draw(); return; }
@@ -478,6 +510,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(e.targ
 chan.onmessage = (e) => { if (e.data && e.data.show && e.data.show !== id) load(e.data.show); };
 OBR.onReady(() => {
   load(id);
+  try { OBR.room.getMetadata().then((m) => { called = m[SAVE_KEY] || null; if (tok) refresh(); }).catch(() => {});
+    OBR.room.onMetadataChange((m) => { const v = m[SAVE_KEY] || null; if (JSON.stringify(v) !== JSON.stringify(called)) { called = v; if (tok) refresh(); } }); } catch (e) {}
   OBR.scene.items.onChange((items) => { if (!tok) return; const t = items.find((i) => i.id === tok.id); if (!t) { tok = null; draw(); return; }
     if (JSON.stringify(t.metadata) !== JSON.stringify(tok.metadata) || t.name !== tok.name || (t.text && t.text.plainText) !== (tok.text && tok.text.plainText)) { tok = t; refresh(); } });
 });
