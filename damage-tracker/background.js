@@ -262,18 +262,40 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=52&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=53&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
 let lastSel = "";
+// Clicking a token opens its card, but placing or moving a token (which selects it too) doesn't:
+//  - a token just dropped onto the map never opens one;
+//  - the card waits a moment after the click, and doesn't open if the token was dragged in that time;
+//  - if a drag finishes just after the card opened, the card closes again.
+const seenIds = new Set(), bornAt = new Map(); let itemsLoaded = false, pendingOpen = null, openedFor = null;
+const posKey = (t) => t && t.position ? Math.round(t.position.x) + "," + Math.round(t.position.y) : "";
+function watchMoves(items) {
+  const now = Date.now();
+  for (const i of items) if (!seenIds.has(i.id)) { seenIds.add(i.id); if (itemsLoaded) bornAt.set(i.id, now); }
+  itemsLoaded = true;
+  if (openedFor && cardOpen && cardId === openedFor.id && now - openedFor.at < 5000) {
+    const t = items.find((i) => i.id === openedFor.id);
+    if (t && posKey(t) !== openedFor.pos) { openedFor = null; cardOpen = false; cardId = null; OBR.popover.close(CARD); }
+  }
+}
 async function onSelect(sel) {
   const key = (sel || []).join(","); if (key === lastSel) return; lastSel = key;
-  // Selecting a token never opens a card (dropping or moving tokens selects them too): right-click → Card does.
-  // While a card is open, selecting another token switches it; nothing selected (a click on empty map) closes it.
-  if (!sel || !sel.length) { if (cardOpen) { cardOpen = false; cardId = null; OBR.popover.close(CARD); } return; }
-  if (!cardOpen || sel.length !== 1) return;
-  const [t] = await OBR.scene.items.getItems(sel); if (t) showCard(t);
+  // Nothing selected (a click on empty map): the card closes. Several tokens: the card is left alone.
+  if (!sel || !sel.length) { pendingOpen = null; if (cardOpen) { cardOpen = false; cardId = null; OBR.popover.close(CARD); } return; }
+  if (sel.length !== 1) return;
+  const [t] = await OBR.scene.items.getItems(sel); if (!t) return;
+  if (cardOpen) { showCard(t); return; }                                   // an open card just follows the click
+  if (Date.now() - (bornAt.get(t.id) || 0) < 4000) return;                 // just dropped onto the map
+  const p = pendingOpen = { id: t.id, pos: posKey(t) };
+  setTimeout(async () => {
+    if (pendingOpen !== p || lastSel !== p.id) return;
+    const [u] = await OBR.scene.items.getItems([p.id]); if (!u || posKey(u) !== p.pos) return;   // it was dragged
+    openedFor = { id: u.id, pos: p.pos, at: Date.now() }; showCard(u);
+  }, 450);
 }
 const DICE = "rodeo.owlbear.dice/";
 let rollQueue = [], rollAt = 0, seenRoll = "";
@@ -371,7 +393,8 @@ OBR.onReady(async () => {
   // Every time the damage tool is picked, it starts in Damage mode, even if it was left on Effects last time.
   OBR.player.onChange((p) => { onMyRoll(p.metadata || {}); onSelect(p.selection); });
   let unsub = null;
-  const start = () => { if (unsub) unsub(); unsub = OBR.scene.items.onChange(() => sync()); sync(); };
+  const start = () => { if (unsub) unsub(); seenIds.clear(); bornAt.clear(); itemsLoaded = false; unsub = OBR.scene.items.onChange((items) => { watchMoves(items); sync(); });
+    OBR.scene.items.getItems().then(watchMoves).catch(() => {}); sync(); };
   if (await OBR.scene.isReady()) start();
   OBR.scene.onReadyChange((ready) => { if (ready) start(); else if (unsub) { unsub(); unsub = null; } });
 });
