@@ -262,7 +262,7 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=54&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=55&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
@@ -288,7 +288,9 @@ async function onSelect(sel) {
   if (sel.length !== 1) return;
   const [t] = await OBR.scene.items.getItems(sel); if (!t) return;
   if (cardOpen) { showCard(t); return; }                                   // an open card just follows the click
-  if (Date.now() - (bornAt.get(t.id) || 0) < 4000) return;                 // just dropped onto the map
+  // Just dropped onto the map (Owlbear selects it): no card, and it's let go of at once, so the very next click
+  // on it is a fresh selection that opens its card (a click on a token that's already selected tells us nothing).
+  if (Date.now() - (bornAt.get(t.id) || 0) < 2000) { bornAt.delete(t.id); lastSel = ""; try { await OBR.player.deselect([t.id]); } catch (e) {} return; }
   openedFor = { id: t.id, pos: posKey(t), at: Date.now() }; showCard(t);   // at once; closed again if it turns out to be a drag
 }
 const DICE = "rodeo.owlbear.dice/";
