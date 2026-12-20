@@ -1,5 +1,5 @@
 import OBR, { buildText } from "./obr-sdk.js?v=28";
-import { ID, DMG, PC, LABEL, MAX, FX, FXL, AC } from "./shared.js?v=28";
+import { ID, DMG, PC, LABEL, MAX, FX, FXL, AC, TH, STATS, NOTE } from "./shared.js?v=28";
 
 // ▼ ▲ and Clear on the token menu, for the GM only, on tokens (the CHARACTER layer) not marked as PCs.
 const notPC = { key: ["metadata", PC], value: true, operator: "!=" };
@@ -25,6 +25,14 @@ function addMenu() {
     icons: [{ icon: "/damage-tracker/card.svg", label: "Card (open or close)", filter: { roles: ["GM"], max: 1, every: [onToken] } }],
     // Opens the card, or closes it if it's open: this works even when the card's own page failed to load and has no ✕.
     onClick: (ctx) => { const t = ctx.items[0]; if (cardOpen) { OBR.popover.close(CARD); cardOpen = false; cardId = null; return; } if (t) showCard(t, true); },
+  });  // Wipes one token's card clean (hit points, damage, AC, THAC0, every line, the note, spells cast, statuses), for reusing
+  // a token as something else. Other tokens of its kind keep theirs. Owlbear's undo (Ctrl+Z) brings it back.
+  OBR.contextMenu.create({
+    id: ID + "/clear",
+    icons: [{ icon: "/damage-tracker/card.svg", label: "Clear card", filter: { roles: ["GM"], max: 1, every: [onToken] } }],
+    onClick: (ctx) => OBR.scene.items.updateItems(ctx.items.map((i) => i.id), (ds) => { for (const d of ds) {
+      for (const k of [DMG, MAX, AC, TH, NOTE, FX, ID + "/cast"]) delete d.metadata[k];
+      d.metadata[STATS] = {}; } }),            // an empty set of lines, so the kind's remembered lines don't come straight back
   });
 }
 
@@ -262,7 +270,7 @@ async function showCard(t, force) {
   if (cardOpen) { if (cardId !== t.id) { cardId = t.id; cardChan.postMessage({ show: t.id }); } return; }
   cardOpen = true; cardId = t.id;
   let w = 1200; try { w = await OBR.viewport.getWidth(); } catch (e) {}
-  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=55&id=" + encodeURIComponent(t.id), width: 310, height: 380,
+  await OBR.popover.open({ id: CARD, url: "/damage-tracker/card.html?v=56&id=" + encodeURIComponent(t.id), width: 310, height: 380,
     anchorReference: "POSITION", anchorPosition: { left: w - 70, top: 70 }, anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
     transformOrigin: { horizontal: "RIGHT", vertical: "TOP" }, disableClickAway: true });
 }
