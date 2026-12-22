@@ -141,18 +141,20 @@ const nil = (s) => !s || /^(nil|none|n\/a)$/i.test(String(s).trim());
 // or part of 4 (DMG p. 65); a mindless monster saves at half that, except against poison and death magic.
 function mmLines(e, c) {
   const out = {}, num = (s) => { const m = String(s).replace(/[−–]/g, "-").match(/^\s*(-?\d+)/); return m ? m[1] : ""; };
-  out.ac = num(e.AC);
-  out.th = /^\s*\d+\s*(\(\d+\))?\s*$/.test(e.th) ? num(e.th) : "";        // a single THAC0 only, not a range by Hit Dice
+  out.ac = num(e.AC) || ((String(e.AC).replace(/[−–]/g, "-").match(/-?\d+/) || [""])[0]);   // "Overall 2, underside 4" → 2
+  const L = hdLine(e.hd), one = L && L.one, t1 = one ? thFor(e.th, one) : (/^\s*-?\d+\s*(\(\d+\)|\((?:see below|base)\))?\s*$/i.test(e.th) ? { th: parseInt(e.th, 10) } : null);
+  out.th = t1 ? String(t1.th) : "";            // the book's own THAC0, or for a single size DMG Table 39
   out.at = nil(e.at) ? "" : e.at; out.dm = nil(e.dm) ? "" : e.dm; out.mv = e.mv || ""; out.ml = e.ml || "";
   const sp = [];
-  if (!nil(e.sa)) sp.push("SA: " + e.sa); if (!nil(e.sd)) sp.push("SD: " + e.sd); if (!nil(e.mr)) sp.push("MR: " + e.mr);
-  const h = String(e.hd || "").trim().match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
+  const below = (v) => String(v).replace(/^see below$/i, "see MM p. " + e.pg).replace(/\(see below\)/i, "(see MM p. " + e.pg + ")");
+  if (!nil(e.sa)) sp.push("SA: " + below(e.sa)); if (!nil(e.sd)) sp.push("SD: " + below(e.sd)); if (!nil(e.mr)) sp.push("MR: " + below(e.mr));
   out.sv = "";
-  if (h) { const lv = +h[1] + (h[2] ? Math.ceil(+h[2] / 4) : 0);
+  if (one && lvOf(one) !== null) { const lv = lvOf(one);
     if (/^non/i.test(e.in || "")) { out.sv = "F" + Math.ceil(lv / 2); sp.push("Poison/death saves as F" + lv); } else out.sv = "F" + lv; }
   if (c) {                                                     // a chosen size or age decides THAC0 and saves
-    out.th = String(c.th);
-    if (/^non/i.test(e.in || "")) { out.sv = "F" + Math.ceil(c.lv / 2); sp.push("Poison/death saves as F" + c.lv); } else out.sv = "F" + c.lv;
+    out.th = c.th !== null && c.th !== undefined ? String(c.th) : out.th;
+    if (c.lv === null || c.lv === undefined) out.sv = "";
+    else if (/^non/i.test(e.in || "")) { out.sv = "F" + Math.ceil(c.lv / 2); sp.push("Poison/death saves as F" + c.lv); } else out.sv = "F" + c.lv;
     if (c.ac !== undefined && c.ac !== null) out.ac = String(c.ac);
     if (c.breath) { sp.unshift("Breath " + c.breath); out.dm = (out.dm ? out.dm + " " : "") + "(+" + c.plus + " each)"; }
     if (c.mr) { const i = sp.findIndex((x) => x.startsWith("MR: ")); if (i >= 0) sp.splice(i, 1); sp.push("MR: " + c.mr); }
@@ -161,59 +163,95 @@ function mmLines(e, c) {
   out.sp = sp.join("; ");
   return out;
 }
-// Average hit points from the Hit Dice line: 4.5 a die (d8s), rounded down, plus any extra points. Entries that give
-// hit points outright use those (the middle of a range). Ranges of Hit Dice, dragons' base figures and the like: none.
-function mmHP(hd) {
-  let s = String(hd || "").trim().toLowerCase().replace(/[−–]/g, "-"), m;
-  if ((m = s.match(/^\d+\s*\((\d+)\s*(hp|hit points)\)$/))) return +m[1];                       // 10 (40 hp)
-  if ((m = s.match(/^(\d+)(?:\s*-\s*(\d+))?\s*(hp|hit points)$/))) return Math.max(1, Math.floor((+m[1] + +(m[2] || m[1])) / 2));   // 2-5 hp
-  if ((m = s.match(/^(\d+)d(\d+)\s*\+\s*(\d+)\s*hp$/))) return Math.floor(+m[1] * (+m[2] + 1) / 2) + +m[3];   // 1d8+76 hp
-  if ((m = s.match(/^(\d+)\s*\(10-sided dice\)$/))) return Math.floor(+m[1] * 5.5);
-  if ((m = s.match(/^1\/2(?:\s*\+\s*(\d+))?(?:\s*\(1-4 hit points\))?$/))) return 2 + +(m[1] || 0);         // ½ HD: 1d4
+// ---------- reading the Monstrous Manual's Hit Dice and THAC0 lines ----------
+// hdOne reads one size: "4+4", "1-1", "1/2", "12 + 1-2 hit points", "14 (70 hp)", "9 (10-sided dice)", "2-5 hp", "1d8+76 hp".
+// It gives { n: Hit Dice (0 under 1 HD), p: extra points, hp: average hit points } or null.
+// Averages: 4.5 a d8, rounded down, plus the extra points; hit points given outright are used (the middle of a range).
+function hdOne(s) {
+  s = String(s || "").trim().toLowerCase().replace(/[−–]/g, "-").replace(/\s*hd$/, ""); let m;
+  if ((m = s.match(/^(\d+)\s*\((\d+)\s*(?:hp|hit points)\)$/))) return { n: +m[1], p: 0, hp: +m[2] };                      // 14 (70 hp)
+  if ((m = s.match(/^(\d+)(?:\s*-\s*(\d+))?\s*(?:hp|hit points)$/))) return { n: 0, p: 0, hp: Math.max(1, Math.floor((+m[1] + +(m[2] || m[1])) / 2)), hpOnly: true };
+  if ((m = s.match(/^(\d+)d(\d+)\s*\+\s*(\d+)\s*hp$/))) return { n: 0, p: 0, hp: Math.floor(+m[1] * (+m[2] + 1) / 2) + +m[3], hpOnly: true };
+  if ((m = s.match(/^(\d+)d(\d+)\s*hp$/))) return { n: 0, p: 0, hp: Math.max(1, Math.floor(+m[1] * (+m[2] + 1) / 2)), hpOnly: true };
+  if ((m = s.match(/^(\d+)\s*\(10-sided dice\)$/))) return { n: +m[1], p: 0, hp: Math.floor(+m[1] * 5.5) };
+  if ((m = s.match(/^1\/2(?:\s*\+\s*(\d+))?(?:\s*\(1-4 hit points\))?$/))) return { n: 0, p: +(m[1] || 0), hp: 2 + +(m[1] || 0), half: true };   // ½ HD: 1d4
+  if (s === "1/4") return { n: 0, p: 0, hp: 1, half: true };
+  if ((m = s.match(/^(\d+)\s*\+\s*(\d+)\s*-\s*(\d+)\s*hit points$/))) return { n: +m[1], p: 0, hp: Math.floor(+m[1] * 4.5) + Math.floor((+m[2] + +m[3]) / 2) };   // giants: 12 + 1-2
   if ((m = s.match(/^(\d+)(?:\s*([+-])\s*(\d+))?$/))) {
     const n = +m[1], x = +(m[3] || 0);
-    if (m[2] === "-" && !(n === 1 && x === 1)) return null;                                      // "3-8" is a range; only "1-1" means minus one
-    return Math.max(1, Math.floor(n * 4.5) + (m[2] === "-" ? -x : x)); }
+    if (m[2] === "-" && !(n === 1 && x === 1)) return null;                       // "3-8" is a range; only "1-1" means minus one
+    return { n, p: m[2] === "-" ? 0 : x, hp: Math.max(1, Math.floor(n * 4.5) + (m[2] === "-" ? -x : x)), minus: m[2] === "-" }; }
+  if ((m = s.match(/^(\d+)\s*(?:\+|or more)$/))) return { n: +m[1], p: 0, hp: Math.floor(+m[1] * 4.5), atLeast: true };          // "11+", "2 or more"
   return null;
 }
+// The whole Hit Dice line: { one } for a single size, { list } when the book gives a choice or range, or null.
+function hdLine(hd) {
+  let s = String(hd || "").trim().toLowerCase().replace(/[−–]/g, "-");
+  s = s.replace(/\s*\((?:base|see below|and see below|special|or victim's hp)\)\s*$/, "").replace(/\s*\(approx\.[^)]*\)$/, "").replace(/,\s*\+1 hp per year$/, "").trim();
+  const one = hdOne(s); if (one) return { one };
+  const opt = (x, label) => { const v = x.hpOnly ? x.hp + " hp" : x.n === 0 && x.half ? "1/2" + (x.p ? "+" + x.p : "") : x.n + (x.p ? "+" + x.p : "");
+    return Object.assign({ v, label: (x.hpOnly ? x.hp + " hp" : v + " HD") + (label ? " (" + label + ")" : "") }, x); };
+  let m;
+  if ((m = s.match(/^(\d+)(?:\+(\d+))?\s*(?:-|to)\s*(\d+)(?:\+(\d+))?$/))) {                     // 3-8, 8 to 12, 4+4 to 6+6, 9+2 to 9+12
+    const a = +m[1], pa = +(m[2] || 0), b = +m[3], pb = +(m[4] || 0), out = [];
+    if (a === b && m[2] && m[4] && pb > pa) for (let p = pa; p <= pb; p++) out.push(opt(hdOne(a + "+" + p)));
+    else if (b > a) { const same = m[2] && m[4] && pa === a && pb === b; for (let n = a; n <= b; n++) out.push(opt(hdOne(n + (same ? "+" + n : "")))); }
+    return out.length > 1 ? { list: out } : null; }
+  if ((m = s.match(/^(\S+)\s*\((\d+(?:\+\d+)?)\)$/))) { const x = hdOne(m[1]), y = hdOne(m[2]); if (x && y) return { list: [opt(x), opt(y)] }; }   // 8+4 (10+5)
+  if (/ or |,|\//.test(s)) { const out = [];
+    for (const part of s.split(/\s*,\s*(?:or\s+)?|\s+or\s+|\s*\/\s*(?=\d+\s*hd)/)) { const q = part.match(/^(.+?)(?:\s*\(([a-z ]+)\))?$/), x = q && hdOne(q[1]); if (!x) return null; out.push(opt(x, q[2])); }
+    return out.length > 1 ? { list: out } : null; }
+  return null;
+}
+// THAC0 for a given size. The book's own figure when it gives one ("5-6 HD: 15; 7-8 HD: 13", "17 (4 HD) 15 (5-6 HD)",
+// "17 (small) or 11 (giant)", or a single number); otherwise DMG Table 39, where +3 or more extra points counts as the next
+// Hit Die (the rule that matches the book's own THAC0s best).
+const creatureThac0 = (hd) => hd >= 15 ? 5 : hd >= 13 ? 7 : hd >= 11 ? 9 : hd >= 9 ? 11 : hd >= 7 ? 13 : hd >= 5 ? 15 : hd >= 3 ? 17 : hd >= 1 ? 19 : 20;
+function thFor(th, x, label) {
+  const s = String(th || "").replace(/[−–]/g, "-"); let m;
+  if ((m = s.match(/^\s*(-?\d+)\s*(\(\d+\)|\((?:see below|base)\))?\s*$/i))) return { th: +m[1] };
+  if (x.hpOnly && /hp:/i.test(s)) for (const seg of s.split(/;/)) {                    // beholders: "45-49 hp: 11; 50-59 hp: 9; 70+ hp: 5"
+    const q = seg.match(/^\s*(\d+)\s*(?:-\s*(\d+)|(\+))?\s*hp:\s*(-?\d+)/i); if (!q) continue;
+    if (x.hp >= +q[1] && (q[3] || x.hp <= +(q[2] || q[1]))) return { th: +q[4] }; }
+  if (/hd:/i.test(s)) for (const seg of s.split(/;/)) {
+    const q = seg.match(/^\s*(.+?)\s*hd:\s*(-?\d+)/i); if (!q) continue;
+    const ns = (q[1].match(/\d+(?:\+\d+)?/g) || []).map((t) => parseInt(t, 10)), lo = Math.min(...ns), hi = Math.max(...ns);
+    if (x.n >= lo && x.n <= hi) return { th: +q[2] }; }
+  for (const q of s.matchAll(/(-?\d+)\s*\((\d+)(?:-(\d+))?\s*hd\)/gi)) if (x.n >= +q[2] && x.n <= +(q[3] || q[2])) return { th: +q[1] };
+  if (label) for (const q of s.matchAll(/(-?\d+)\s*\(([a-z ]+)\)/gi)) if (q[2].trim().toLowerCase() === label) return { th: +q[1] };
+  if (x.hpOnly || x.half || !/\d|^\s*see below\s*$/i.test(s)) return null;    // "Nil", "Varies", "As ranger": nothing to go on
+  return { th: creatureThac0(x.n + (x.p >= 3 ? 1 : 0)), table: true };
+}
+// Saving throws: a warrior of the monster's Hit Dice, one more for each 4 extra points or part of 4; under one full
+// Hit Die (½ HD, or a few hit points only) a 0-level warrior; 1-1 counts as 1.
+const lvOf = (x) => x.hpOnly ? (x.hp <= 8 ? 0 : null) : x.half || x.n < 1 ? 0 : x.n + Math.ceil(x.p / 4);   // big hit-points-only monsters: left to you
+const hdLabel = (o) => (o.label.match(/\(([a-z ]+)\)$/) || [])[1];
+function mmHP(hd) { const L = hdLine(hd); return L && L.one ? L.one.hp : null; }
 // Monsters whose Hit Dice vary ("3-8", "6+6 or 9+9", "4+4 to 6+6") get a menu; dragons get an age menu instead.
 // The choice decides hit points (average), THAC0 (the entry's own if it gives one number, otherwise DMG Table 39)
 // and saves (a warrior of that many Hit Dice, one more for each 4 extra points or part of 4).
 const AGES = ["Hatchling", "Very young", "Young", "Juvenile", "Young adult", "Adult", "Mature adult", "Old", "Very old", "Venerable", "Wyrm", "Great wyrm"];
-const creatureThac0 = (hd) => hd >= 15 ? 5 : hd >= 13 ? 7 : hd >= 11 ? 9 : hd >= 9 ? 11 : hd >= 7 ? 13 : hd >= 5 ? 15 : hd >= 3 ? 17 : hd >= 1 ? 19 : 20;
-const hdOpt = (n, p, label) => ({ n, p: p || 0, v: n + (p ? "+" + p : ""), label: (n + (p ? "+" + p : "")) + (label ? " (" + label + ")" : "") });
 function mmOptions(e) {
   if (DRG && DRG.d[e.n] && /^\d+/.test(e.hd)) return { age: true };
-  const s = String(e.hd || "").trim().toLowerCase().replace(/[−–]/g, "-"); let m;
-  if ((m = s.match(/^(\d+)(?:\+(\d+))?\s*(?:-|to)\s*(\d+)(?:\+(\d+))?$/))) {
-    const a = +m[1], pa = m[2] ? +m[2] : 0, b = +m[3], pb = m[4] ? +m[4] : 0, out = [];
-    if (a === b && m[2] && m[4] && pb > pa) { for (let p = pa; p <= pb; p++) out.push(hdOpt(a, p)); }         // 9+2 to 9+12
-    else if (b > a) { const same = m[2] && m[4] && pa === a && pb === b;                                    // 4+4 to 6+6
-      for (let n = a; n <= b; n++) out.push(hdOpt(n, same ? n : 0)); }
-    return out.length > 1 ? { list: out } : null; }
-  if (/ or |,/.test(s)) { const out = [];
-    for (const part of s.split(/\s*,\s*(?:or\s+)?|\s+or\s+/)) { const q = part.match(/^(\d+)(?:\+(\d+))?(?:\s*\(([a-z ]+)\))?$/); if (!q) return null; out.push(hdOpt(+q[1], +(q[2] || 0), q[3])); }
-    return out.length > 1 ? { list: out } : null; }
-  return null;
+  const L = hdLine(e.hd); return L && L.list ? { list: L.list } : null;
 }
 // The figures that follow from the chosen size or age.
 function mmChosen(e, c) {
   if (!c) return null; const o = mmOptions(e); if (!o) return null;
-  const single = /^\s*\d+\s*(\(\d+\))?\s*$/.test(e.th) ? parseInt(e.th, 10) : null;
   if (o.age) { const D = DRG.d[e.n], i = +c - 1; if (!(i >= 0 && i < 12)) return null; const hd = parseInt(e.hd, 10) + DRG.gen.hdmod[i];
     return { label: AGES[i], hd, hp: Math.floor(hd * 4.5), th: creatureThac0(hd), lv: hd, ac: D.ac ? D.ac[i] : null,
       breath: D.dmg ? D.dmg[i] + (D.dmgkind ? " " + D.dmgkind : "") : null, plus: i + 1, mr: D.mr && D.mr[i] !== "none" ? D.mr[i] : null,
       spells: D.spells && D.spells[i] !== "none" ? (D.spelllab || "Spells") + " " + D.spells[i] : null }; }
-  const h = o.list.find((x) => x.v === c); if (!h) return null;
-  return { label: h.label + " HD", hd: h.n, hp: Math.max(1, Math.floor(h.n * 4.5) + h.p), th: single || creatureThac0(h.n + (h.p ? 1 : 0)), thTable: !single,
-    lv: h.n + Math.ceil(h.p / 4) };
+  const h = o.list.find((x) => x.v === c); if (!h) return null; const t = thFor(e.th, h, hdLabel(h));
+  return { label: h.label, hd: h.hpOnly ? null : h.n, hp: h.hp, th: t ? t.th : null, thTable: !!(t && t.table),
+    lv: lvOf(h) };
 }
 function mmPicker(e) {
   const o = mmOptions(e); if (!o) return "";
-  const opts = o.age ? AGES.map((a, i) => [String(i + 1), (i + 1) + " " + a]) : o.list.map((x) => [x.v, x.label + " HD"]);
+  const opts = o.age ? AGES.map((a, i) => [String(i + 1), (i + 1) + " " + a]) : o.list.map((x) => [x.v, x.label]);
   const c = mmChosen(e, mm.opt);
   return `<div class="mmopt"><label>${o.age ? "Age" : "Hit Dice"} <select id="mmopt"><option value="">Choose…</option>${opts.map(([v, l]) => `<option value="${esc(v)}"${mm.opt === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
-    ${c ? `<div class="msg">${c.hd} HD · ${c.hp} hp (average) · THAC0 ${c.th}${c.thTable ? " (DMG table)" : ""}${c.ac !== undefined && c.ac !== null ? " · AC " + c.ac : ""}${c.breath ? " · breath " + esc(c.breath) : ""}${c.mr ? " · MR " + esc(c.mr) : ""}</div>` : `<div class="msg">Choose one to fill in hit points, THAC0 and saves.</div>`}</div>`;
+    ${c ? `<div class="msg">${c.hd !== null ? c.hd + " HD · " : ""}${c.hp} hp (average)${c.th !== null ? " · THAC0 " + c.th + (c.thTable ? " (DMG table)" : "") : ""}${c.ac !== undefined && c.ac !== null ? " · AC " + c.ac : ""}${c.breath ? " · breath " + esc(c.breath) : ""}${c.mr ? " · MR " + esc(c.mr) : ""}</div>` : `<div class="msg">Choose one to fill in hit points, THAC0 and saves.</div>`}</div>`;
 }
 function mmView(st) {
   if (!mm) return "";
