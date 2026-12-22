@@ -118,7 +118,7 @@ function spellChips(t, st) {
 let MM = null, DRG = null, mm = null;   // mm: { q, pick } while the lookup box is open
 async function mmData() {
   if (MM) return MM;
-  const h = await (await fetch("/generator/index.html?v=mm1")).text(), i = h.indexOf("const MONSTERS=");
+  const h = await (await fetch("/generator/index.html?v=mm2")).text(), i = h.indexOf("const MONSTERS=");
   const j = h.indexOf("\n", i); MM = JSON.parse(h.slice(i + 15, j).replace(/;\s*$/, ""));
   const k = h.indexOf("const DRAGONS="); if (k > 0) try { DRG = JSON.parse(h.slice(k + 14, h.indexOf("\n", k)).replace(/;\s*$/, "")); } catch (err) {}
   return MM;
