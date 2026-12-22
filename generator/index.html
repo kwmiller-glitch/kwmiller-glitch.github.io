@@ -1762,16 +1762,20 @@ const pick=a=>a[Math.floor(RNG()*a.length)];
 const NM_BAD=/n[i1y]gg|fag|kike|spic|chink|cunt|fuck|shit|rape|nazi|coon|dyke|trann|slut|whore|wank|twat|cock(?!$)|dick(?!$)|piss/i;
 const nmCh=p=>RNG()<p;
 const NM_OKV=/^(ae|ia|ie|ea|ai|ei|io|au|oa|ue|ui|oe|ij|ey|ay|oy)$/i, NM_V=/[aeiouyæ]/i;
-function nmJoin(a,b){ if(!b) return a; const x=a.slice(-1), y=b[0]; if(NM_V.test(x)&&NM_V.test(y)&&!NM_OKV.test(x+y)) b=b.slice(1);
+function nmJoin(a,b){ if(!b) return a; const x=a.slice(-1), y=b[0]; if(NM_V.test(x)&&NM_V.test(y)&&!NM_OKV.test(x+y)&&!(x==="y"&&/[aeiou]/.test(y))) b=b.slice(1);
   if(a.slice(-2).toLowerCase()===b.slice(0,2).toLowerCase()) b=b.slice(2)||b;
   if(b.length>=3&&a.toLowerCase().endsWith(b.slice(0,3).toLowerCase())) b=b.slice(3);   // no "Brockock"
   return a+b; }
 const nmCap=s=>s[0].toUpperCase()+s.slice(1);
-function nmBuild(st,mid,end,pm,nodbl){ for(let t=0;t<40;t++){ let n=pick(st); if(mid&&nmCh(pm)) n=nmJoin(n,pick(mid)); n=nmJoin(n,pick(end)); n=n.toLowerCase().replace(/(.)\1\1+/g,"$1$1");
+// Ordinary English words that read as jokes or as modern things ("Einstein", "Sniper", "Hobo") are rolled again too.
+const NM_JOKE=/^(einstein|sniper|hobo|colon|lobby|hobby|halo|sibling|milling|robo|nato|perky|wily|lobo|millet|tallied|maga|wig|more|main|thorny|janky|doper|dobby|brakeman|hickie|hicky|gunny|magot|spielman|halley)$/i;
+function nmBuild(st,mid,end,pm,nodbl){ for(let t=0;t<40;t++){ const s0=pick(st), e0=pick(end);
+    if(s0.length>=3&&e0.length>=3&&s0.slice(-2).toLowerCase()===e0.slice(-2).toLowerCase()) continue;   // no "Grimgrim", "Ulfolf"
+    let n=s0; if(mid&&nmCh(pm)) n=nmJoin(n,pick(mid)); n=nmJoin(n,e0); n=n.toLowerCase().replace(/(.)\1\1+/g,"$1$1");
     n=n.replace(/c?kk/g,"k").replace(/ckc/g,"ck");
     if(nodbl) n=n.replace(/([aeiouy])\1/g,"$1");
     if(/[aeiouy]{3}|yi|iy|wy[aeiou]/.test(n)) continue;
-    if(n.length>=3&&n.length<=12&&!NM_BAD.test(n)) return nmCap(n);} return nmCap(pick(st)+pick(end)); }
+    if(n.length>=3&&n.length<=12&&!NM_BAD.test(n)&&!NM_JOKE.test(n)) return nmCap(n);} return nmCap(pick(st)+pick(end)); }
 const NMLANG={
  // Dwarves: Old Norse. Hard, short, closed; a father's name ending -sson / -sdottir.
  Dwarf:{st:["Bjar","Grim","Hrol","Ulf","Sig","Hjal","Ein","Rag","Bryn","Hall","Orm","Kol","Skeg","Hauk","Thor","Ketil","Gunn","Ask","Bard","Torf","Vig","Ing","Arn","Sten","Frey","Hrafn","Gud","Svein","Odd","Eyv"],
@@ -1793,7 +1797,7 @@ const NMLANG={
   fam(){ const n=nmBuild(this.fs,this.fm,this.fe,0.25); return nmCh(0.3)?(nmCh(0.5)?"van ":"van der ")+n:n; }},
  // Halflings: rustic Middle English. Pet names (Hobkin, Watty), homely family names.
  Halfling:{st:["Hob","Wat","Jem","Nat","Kit","Dob","Lob","Hodge","Jank","Perk","Wil","Rob","Daw","Hick","Sim","Tam","Gib","Col","Ned","Hal"],
-  stf:["Mab","Nell","Peg","Bess","Mol","Tibb","Mag","Jen","Ros","Cis","Mill","Dor","Em","Lett","Kat","Sib","Daisy","Hil"],
+  stf:["Mab","Nell","Peg","Bess","Mol","Tibb","Mag","Jen","Ros","Cis","Mill","Dor","Em","Lett","Kat","Sib","Dais","Hil"],
   m:["kin","by","y","o","cock","et","ie","on","lin"],
   f:["y","ie","et","kin","sey","a","ot","ina","ling"],
   fs:["Pud","Hob","Tum","Mid","Brock","Cob","Fern","Hay","Mud","Bram","Lark","Gorse","Hum","Dimp","Nob","Tuck","Mallow","Puck"], fm:["ble","dle","er","ing"], fe:["ley","cott","wick","hay","thorpe","by","worth","ock","den","ham","stock"],
@@ -1862,9 +1866,10 @@ function genNPC(o){
     const pr=(NPRIO[cls]||NPRIO[C.spec?"Mage":"Fighter"]).slice(); if(C.spec){ const q=SPEC[cls][2][0]; pr.splice(pr.indexOf(q),1); pr.splice(1,0,q); }
     pr.forEach((abi,k)=>{ rolled[abi]={v:set[k].v,h:""}; }); pre+=`Arranged to suit a ${cls.toLowerCase()} (${pr.map(x=>AB[x]).join(", ")} from highest to lowest; the order is this page’s choice)<br>`; }
   for(let i=0;i<6;i++){ let v=rolled[i].v; let h=`${AB[i]} ${rolled[i].h}${rolled[i].h?"= ":""}${v}`;
+    // the race's adjustment first; the race's range and the class minimum apply to the adjusted score (PHB Tables 7, 8, 13)
+    const adj=(RACEADJ[race]||[])[i]||0; if(adj){ v+=adj; h+=` ${adj>0?"+":"−"}1 ${race.toLowerCase()} = ${v}`; }
     const lo=Math.max(minC[i],req?req[i][0]:3), hi=req?req[i][1]:18;
     if(v<lo){ h+=` → ${lo} (raised to the minimum for ${minC[i]>=lo?"the class":"the race"})`; v=lo; } if(v>hi){ h+=` → ${hi} (racial maximum)`; v=hi; }
-    const adj=(RACEADJ[race]||[])[i]||0; if(adj){ v+=adj; h+=` ${adj>0?"+":"−"}1 ${race.toLowerCase()} = ${v}`; }
     ab.push(v); abHtml.push(h); }
   // a spellcaster of this level must be able to use the spell levels the class tables give it
   { let top=0, idx=-1, need=0; const hi=r=>{ let m=0; r.forEach((c,i)=>{ if(c) m=i+1; }); return m; };
